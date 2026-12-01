@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -68,9 +69,13 @@ fun ImportarTeqRutaScreen(
     onNavigateBack: () -> Unit,
     onNavigateToMapa: (rendicionId: Long, tramoId: String?) -> Unit = { _, _ -> }
 ) {
-    // Catálogo oficial de tramos en Macrozona Sur
-    val trasladosDisponibles = remember { TRAMOS_CATALOGO_TEQRUTA }
+    // Catálogo oficial de tramos en Macrozona Sur (sincronizado con /api/v1/teqruta/tramos y respaldo offline)
+    var trasladosDisponibles by remember { mutableStateOf(TRAMOS_CATALOGO_TEQRUTA) }
     val seleccionados = remember { mutableStateListOf<TrasladoTeqRuta>() }
+
+    LaunchedEffect(Unit) {
+        trasladosDisponibles = viewModel.obtenerTramosTeqRuta(TRAMOS_CATALOGO_TEQRUTA)
+    }
 
     // Control de vista: 0 = Lista de selección, 1 = Visor de mapa GPS integrado
     var vistaModo by remember { mutableIntStateOf(0) }

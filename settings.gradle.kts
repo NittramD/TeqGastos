@@ -24,4 +24,8 @@ dependencyResolutionManagement {
 
 rootProject.name = "TeqGastos"
 include(":app")
+include(":core:model")
+include(":core:common")
+include(":core:ui")
+include(":feature:mapa")
  

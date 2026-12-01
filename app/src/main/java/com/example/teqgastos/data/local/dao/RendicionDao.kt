@@ -15,11 +15,17 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface RendicionDao {
+    @Query("SELECT COUNT(*) FROM rendiciones")
+    suspend fun countRendiciones(): Int
+
     @Query("SELECT * FROM rendiciones ORDER BY createdAt DESC")
     fun getAllRendicionesFlow(): Flow<List<RendicionEntity>>
 
     @Query("SELECT * FROM rendiciones WHERE id = :id")
     suspend fun getRendicionById(id: Long): RendicionEntity?
+
+    @Query("SELECT * FROM rendiciones WHERE idempotencyKey = :key LIMIT 1")
+    suspend fun getRendicionByIdempotencyKey(key: String): RendicionEntity?
 
     @Query("SELECT * FROM rendiciones WHERE tecnicoRut = :rut ORDER BY createdAt DESC")
     fun getRendicionesByTecnico(rut: String): Flow<List<RendicionEntity>>

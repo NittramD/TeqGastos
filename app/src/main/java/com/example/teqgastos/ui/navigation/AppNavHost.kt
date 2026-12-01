@@ -42,7 +42,7 @@ fun AppNavHost(
     modifier: Modifier = Modifier
 ) {
     val authViewModel: AuthViewModel = viewModel(
-        factory = AuthViewModel.Factory(app.userPreferences, app.tokenManager)
+        factory = AuthViewModel.Factory(app.userPreferences, app.tokenManager, app.repository)
     )
     val tecnicoViewModel: TecnicoViewModel = viewModel(factory = TecnicoViewModel.Factory(app.repository))
     val supervisorViewModel: SupervisorViewModel = viewModel(factory = SupervisorViewModel.Factory(app.repository))
@@ -135,13 +135,14 @@ fun AppNavHost(
             )
         }
 
-        // Pantalla 02: Home Técnico (Rendiciones con NetworkMonitor)
+        // Pantalla 02: Home Técnico (Rendiciones con NetworkMonitor y Mapa de Conductores)
         composable(Screen.TecnicoHome.route) {
             TecnicoHomeScreen(
                 viewModel = tecnicoViewModel,
                 networkMonitor = app.networkMonitor,
                 onNavigateToNuevaRendicion = { navController.navigate(Screen.NuevaRendicion.route) },
                 onNavigateToDetalle = { rendicionId -> navController.navigate(Screen.DetalleRendicion.createRoute(rendicionId)) },
+                onNavigateToMapaConductores = { navController.navigate(Screen.MapaRuta.createRoute(0L, "TR-01")) },
                 onNavigateToConfiguraciones = { navController.navigate(Screen.Configuraciones.route) },
                 onLogout = handleLogout,
                 onSwitchAccount = handleSwitchAccount
@@ -251,11 +252,12 @@ fun AppNavHost(
             )
         }
 
-        // Pantalla 08: Bandeja de Aprobaciones del Supervisor
+        // Pantalla 08: Bandeja de Aprobaciones del Supervisor + Mapa de Conductores
         composable(Screen.SupervisorBandeja.route) {
             SupervisorBandejaScreen(
                 viewModel = supervisorViewModel,
                 onNavigateToRevision = { rendicionId -> navController.navigate(Screen.RevisionRendicion.createRoute(rendicionId)) },
+                onNavigateToMapaConductores = { navController.navigate(Screen.MapaRuta.createRoute(0L, "TR-01")) },
                 onNavigateToConfiguraciones = { navController.navigate(Screen.Configuraciones.route) },
                 onLogout = handleLogout,
                 onSwitchAccount = handleSwitchAccount

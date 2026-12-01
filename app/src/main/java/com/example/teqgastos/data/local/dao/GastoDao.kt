@@ -37,8 +37,8 @@ interface GastoDao {
     @Delete
     suspend fun deleteGasto(gasto: GastoEntity)
 
-    // Control de duplicidad: mismo RUT y folio
-    @Query("SELECT * FROM gastos WHERE rutProveedor = :rutProveedor AND nroComprobante = :nroComprobante AND id != :currentId LIMIT 1")
+    // Control de duplicidad: mismo RUT y folio (excluyendo registros marcados para borrado offline)
+    @Query("SELECT * FROM gastos WHERE rutProveedor = :rutProveedor AND nroComprobante = :nroComprobante AND id != :currentId AND syncStatus != 'PENDING_DELETE' LIMIT 1")
     suspend fun findDuplicado(rutProveedor: String, nroComprobante: String, currentId: Long = 0): GastoEntity?
 
     @Query("UPDATE gastos SET estadoGasto = :nuevoEstado, observacionSupervisor = :observacion WHERE id = :id")

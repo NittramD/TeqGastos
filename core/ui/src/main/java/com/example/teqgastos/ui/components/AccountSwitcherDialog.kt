@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.teqgastos.model.DemoAccountsCatalog
 import com.example.teqgastos.model.UserRole
 import com.example.teqgastos.ui.theme.TeqPrimary
 import com.example.teqgastos.ui.theme.TeqSuccess
@@ -46,33 +47,27 @@ data class CorporateUserProfile(
     val role: UserRole,
     val name: String,
     val rut: String,
+    val claveDemo: String,
     val description: String,
+    val vehicleBadge: String? = null,
     val icon: ImageVector
 )
 
-val TEQMED_PROFILES = listOf(
+val TEQMED_PROFILES = DemoAccountsCatalog.ALL_ACCOUNTS.map { acc ->
     CorporateUserProfile(
-        role = UserRole.TECNICO,
-        name = "Gerardo Galán",
-        rut = "17.482.913-K",
-        description = "Técnico de Terreno · Comisiones y Gastos",
-        icon = Icons.Default.Build
-    ),
-    CorporateUserProfile(
-        role = UserRole.SUPERVISOR,
-        name = "Dra. Marcela Fuentes",
-        rut = "12.839.210-4",
-        description = "Jefatura de Servicio Técnico · Aprobaciones",
-        icon = Icons.Default.SupervisorAccount
-    ),
-    CorporateUserProfile(
-        role = UserRole.FINANZAS,
-        name = "Roberto Cabrera",
-        rut = "14.209.811-3",
-        description = "Finanzas y Contabilidad · Pagos y ERP",
-        icon = Icons.Default.AccountBalance
+        role = acc.role,
+        name = acc.nombre,
+        rut = acc.rut,
+        claveDemo = acc.claveDemo,
+        description = acc.cargo,
+        vehicleBadge = acc.patenteVehiculo?.let { "${acc.vehiculoAsignado} · $it" },
+        icon = when (acc.role) {
+            UserRole.TECNICO -> Icons.Default.Build
+            UserRole.SUPERVISOR -> Icons.Default.SupervisorAccount
+            UserRole.FINANZAS -> Icons.Default.AccountBalance
+        }
     )
-)
+}
 
 /**
  * Diálogo Corporativo para Conmutación Rápida de Cuenta y Rol

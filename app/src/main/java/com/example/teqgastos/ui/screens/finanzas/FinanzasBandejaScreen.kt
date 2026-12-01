@@ -16,20 +16,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FileDownload
-import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwitchAccount
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,13 +45,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.teqgastos.data.local.entity.RendicionConGastos
 import com.example.teqgastos.model.EstadoRendicion
 import com.example.teqgastos.model.UserRole
 import com.example.teqgastos.ui.components.AccountSwitcherDialog
 import com.example.teqgastos.ui.components.EstadoRendicionBadge
+import com.example.teqgastos.ui.components.GlassmorphicBackground
+import com.example.teqgastos.ui.components.GlassmorphicCard
+import com.example.teqgastos.ui.components.GlassmorphicExtendedFab
+import com.example.teqgastos.ui.components.NeumorphicMetricCard
 import com.example.teqgastos.ui.components.NielsenHelpDialog
 import com.example.teqgastos.ui.components.TeqConfirmationDialog
 import com.example.teqgastos.ui.components.formatClp
@@ -138,111 +142,145 @@ fun FinanzasBandejaScreen(
         )
     }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            CenterAlignedTopAppBar(
-                title = {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Finanzas y Cierre Contable", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = TeqPrimary)
-                        Text("TEQMED SpA · Aprobación Final y ERP", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    GlassmorphicBackground {
+        Scaffold(
+            containerColor = Color.Transparent,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            topBar = {
+                CenterAlignedTopAppBar(
+                    title = {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "Finanzas y Cierre Contable",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = TeqPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "TEQMED SpA · Aprobación Final y ERP",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { showAccountSwitcherDialog = true }) {
+                            Icon(Icons.Default.SwitchAccount, contentDescription = "Cambiar de Cuenta", tint = TeqPrimary)
+                        }
+                        onNavigateToConfiguraciones?.let { navConf ->
+                            IconButton(onClick = navConf) {
+                                Icon(Icons.Default.Settings, contentDescription = "Configuraciones", tint = TeqPrimary)
+                            }
+                        }
+                        IconButton(onClick = { showHelpDialog = true }) {
+                            Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = "Ayuda y Políticas", tint = TeqPrimary)
+                        }
+                        IconButton(onClick = { showLogoutDialog = true }) {
+                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Cerrar Sesión")
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White.copy(alpha = 0.72f))
+                )
+            },
+            floatingActionButton = {
+                GlassmorphicExtendedFab(
+                    onClick = onNavigateToExportarErp,
+                    text = "Exportar a ERP",
+                    icon = Icons.Default.FileDownload
+                )
+            }
+        ) { padding ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                val totalReembolsosPendientes = rendiciones
+                    .filter { it.rendicion.estado == EstadoRendicion.APROBADA_JEFATURA }
+                    .sumOf { it.totalReembolsoTecnicoClp }
+                val totalReembolsado = rendiciones
+                    .filter { it.rendicion.estado == EstadoRendicion.REEMBOLSADA }
+                    .sumOf { it.totalReembolsoTecnicoClp }
+
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        NeumorphicMetricCard(
+                            title = "Por Pagar",
+                            amount = totalReembolsosPendientes.formatClp(),
+                            subtitle = "Aprobado jefatura",
+                            icon = Icons.Default.Payments,
+                            modifier = Modifier.weight(1f)
+                        )
+                        NeumorphicMetricCard(
+                            title = "Pagado ERP",
+                            amount = totalReembolsado.formatClp(),
+                            subtitle = "Cierre contable",
+                            icon = Icons.Default.AccountBalance,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
-                },
-                actions = {
-                    IconButton(onClick = { showAccountSwitcherDialog = true }) {
-                        Icon(Icons.Default.SwitchAccount, contentDescription = "Cambiar de Cuenta", tint = TeqPrimary)
-                    }
-                    onNavigateToConfiguraciones?.let { navConf ->
-                        IconButton(onClick = navConf) {
-                            Icon(Icons.Default.Settings, contentDescription = "Configuraciones", tint = TeqPrimary)
+                }
+
+                item {
+                    Text(
+                        text = "Rendiciones para Pago y Contabilidad",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = TeqPrimary
+                    )
+                }
+
+                if (rendiciones.isEmpty()) {
+                    item {
+                        GlassmorphicCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            cornerRadius = 18.dp
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 36.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("No hay rendiciones pendientes en Finanzas.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
-                    IconButton(onClick = { showHelpDialog = true }) {
-                        Icon(Icons.Default.HelpOutline, contentDescription = "Ayuda y Políticas", tint = TeqPrimary)
-                    }
-                    IconButton(onClick = { showLogoutDialog = true }) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Cerrar Sesión")
-                    }
-                },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
-            )
-        },
-        floatingActionButton = {
-            FilledTonalButton(
-                onClick = onNavigateToExportarErp,
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Icon(Icons.Default.FileDownload, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Exportar a ERP Contable", fontWeight = FontWeight.Bold)
-            }
-        }
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            val totalReembolsosPendientes = rendiciones
-                .filter { it.rendicion.estado == EstadoRendicion.APROBADA_JEFATURA }
-                .sumOf { it.totalReembolsoTecnicoClp }
-
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Reembolsos Pendientes de Pago", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = totalReembolsosPendientes.formatClp(),
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = TeqPrimary
-                        )
-                        Text(
-                            text = "Rendiciones aprobadas por jefaturas listas para depósito",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                        )
-                    }
-                }
-            }
-
-            item {
-                Text("Rendiciones para Pago y Contabilidad", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            }
-
-            if (rendiciones.isEmpty()) {
-                item {
-                    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
-                        Text("No hay rendiciones pendientes en Finanzas.", color = MaterialTheme.colorScheme.outline)
-                    }
-                }
-            } else {
-                items(rendiciones, key = { it.rendicion.id }) { item ->
-                    val r = item.rendicion
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
+                } else {
+                    items(rendiciones, key = { it.rendicion.id }) { item ->
+                        val r = item.rendicion
+                        GlassmorphicCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            cornerRadius = 18.dp,
+                            elevation = 5.dp
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(r.tecnicoNombre, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = r.tecnicoNombre,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
                                 EstadoRendicionBadge(estado = r.estado)
                             }
 
-                            Text("RUT: ${r.tecnicoRut} · ${r.centroCostoNombre}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                            Text("RUT: ${r.tecnicoRut} · ${r.centroCostoNombre}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(r.titulo, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
 
                             Spacer(modifier = Modifier.height(10.dp))
@@ -277,10 +315,10 @@ fun FinanzasBandejaScreen(
                         }
                     }
                 }
-            }
 
-            item {
-                Spacer(modifier = Modifier.height(60.dp))
+                item {
+                    Spacer(modifier = Modifier.height(72.dp))
+                }
             }
         }
     }

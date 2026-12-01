@@ -3,6 +3,9 @@ package com.example.teqgastos.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import com.example.teqgastos.data.local.entity.CategoriaGastoEntity
 import com.example.teqgastos.data.local.entity.GastoEntity
 import com.example.teqgastos.data.remote.IndicadoresValores
@@ -93,13 +96,15 @@ class GastoFormViewModel(
 
     private val _indicadores = MutableStateFlow(repository.indicadoresActuales)
     val indicadores: StateFlow<IndicadoresValores> = _indicadores.asStateFlow()
+    private var duplicateJob: Job? = null
 
     init {
         // Cargar indicadores de la API pública en vivo
         viewModelScope.launch {
             val ind = repository.refrescarIndicadores()
             _indicadores.value = ind
-            actualizarTasaConversion(_formState.value.tipoMoneda, ind)
+            // An existing receipt must retain the exchange rate used when it was saved.
+            if (gastoId == 0L) actualizarTasaConversion(_formState.value.tipoMoneda, ind)
         }
 
         if (gastoId > 0) {
@@ -112,8 +117,9 @@ class GastoFormViewModel(
             val gasto = repository.getGastoById(id) ?: return@launch
             _formState.value = _formState.value.copy(
                 gastoId = gasto.id,
+                categoria = repository.getCategorias().first().firstOrNull { it.id == gasto.categoriaId },
                 rendicionId = gasto.rendicionId,
-                montoInput = gasto.montoOriginal.toInt().toString(),
+                montoInput = java.math.BigDecimal.valueOf(gasto.montoOriginal).stripTrailingZeros().toPlainString().replace('.', ','),
                 tipoMoneda = gasto.moneda,
                 tasaConversion = gasto.tipoCambio,
                 rutProveedor = gasto.rutProveedor,
@@ -214,10 +220,11 @@ class GastoFormViewModel(
      * Retorna true si todo es válido, o false iluminando los errores correspondientes (IE 2.1.1).
      */
     fun validateAllFields(): Boolean {
+        validarFecha(_formState.value.fechaGasto)
         val state = _formState.value
         val montoErr = when {
             state.montoInput.isBlank() -> "El monto es obligatorio."
-            state.montoNumero <= 0 -> "Ingrese un monto mayor a $0."
+            !state.montoNumero.isFinite() || !state.montoClp.isFinite() || state.montoNumero <= 0 -> "Ingrese un monto válido mayor a $0."
             else -> state.montoError
         }
         val rutErr = when {
@@ -305,9 +312,9 @@ class GastoFormViewModel(
         }
         if (!fecha.isNullOrBlank()) {
             current = current.copy(fechaGasto = fecha)
-            validarFecha(fecha)
         }
         _formState.value = current.copy(ocrAutocompletado = true)
+        validarFecha(_formState.value.fechaGasto)
         validateTope()
         checkDuplicadoAsync()
     }
@@ -340,31 +347,49 @@ class GastoFormViewModel(
     }
 
     private fun checkDuplicadoAsync() {
+        duplicateJob?.cancel()
+        _formState.value = _formState.value.copy(duplicadoError = null)
         val state = _formState.value
         if (state.rutProveedor.isNotBlank() && state.nroComprobante.isNotBlank()) {
-            viewModelScope.launch {
+            duplicateJob = viewModelScope.launch {
+                try {
                 val isDuplicado = repository.checkDuplicado(
                     rut = state.rutProveedor,
                     folio = state.nroComprobante,
                     currentId = state.gastoId
                 )
+                if (_formState.value.rutProveedor != state.rutProveedor ||
+                    _formState.value.nroComprobante != state.nroComprobante) return@launch
                 _formState.value = _formState.value.copy(
                     duplicadoError = if (isDuplicado) "Alerta: Este comprobante ya fue rendido anteriormente en TEQMED." else null
                 )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Submission rechecks the database and reports a recoverable error.
+                }
             }
         }
     }
 
     fun saveGasto(onSuccess: () -> Unit) {
+        if (_formState.value.isSaving || _formState.value.saveSuccess) return
+        if (!validateAllFields()) return
         val state = _formState.value
         if (!state.isFormValid) {
             _formState.value = state.copy(errorMessage = "Por favor verifique los campos requeridos y advertencias.")
             return
         }
 
+        _formState.value = state.copy(isSaving = true, errorMessage = null)
         viewModelScope.launch {
-            _formState.value = state.copy(isSaving = true)
             try {
+                if (repository.checkDuplicado(state.rutProveedor, state.nroComprobante, state.gastoId)) {
+                    _formState.value = _formState.value.copy(isSaving = false,
+                        duplicadoError = "Este comprobante ya está registrado. Revisa el RUT y el folio.",
+                        errorMessage = "No se guardó: el comprobante ya existe.")
+                    return@launch
+                }
                 val categoria = state.categoria ?: return@launch
                 val finalNombre = if (!state.ubicacionGps.isNullOrBlank() && !state.nombreProveedor.contains(state.ubicacionGps)) {
                     "${state.nombreProveedor.trim()} [GPS: ${state.ubicacionGps}]"
@@ -394,6 +419,9 @@ class GastoFormViewModel(
                 repository.saveGasto(gasto)
                 _formState.value = state.copy(isSaving = false, saveSuccess = true)
                 onSuccess()
+            } catch (e: CancellationException) {
+                _formState.value = _formState.value.copy(isSaving = false)
+                throw e
             } catch (e: Exception) {
                 _formState.value = state.copy(isSaving = false, errorMessage = "Error al guardar gasto: ${e.localizedMessage}")
             }

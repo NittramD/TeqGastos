@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- En producción forzar estrictamente TLS/HTTPS en dominios públicos -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">api.teqmed.cl</domain>
+        <domain includeSubdomains="true">mindicador.cl</domain>
+    </domain-config>
+
+    <!-- Permitir HTTP local para bridge de Emulador Android (10.0.2.2), USB y LAN de desarrollo -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

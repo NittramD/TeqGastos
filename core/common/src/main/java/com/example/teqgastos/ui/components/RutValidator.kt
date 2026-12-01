@@ -4,12 +4,14 @@ import java.util.Locale
 
 // Validador de RUT Chileno (Módulo 11) con soporte para perfiles demo corporativos TEQMED SpA
 object RutValidator {
-    // RUTs de prueba históricos utilizados en la demostración corporativa TEQMED SpA
+    // RUTs de prueba oficiales utilizados en la demostración corporativa TEQMED SpA
     private val KNOWN_DEMO_RUTS = setOf(
         "17482913K",
         "128392104",
         "142098111",
-        "142098113"
+        "142098113",
+        "154209137",
+        "183125092"
     )
 
     fun formatRut(input: String): String {

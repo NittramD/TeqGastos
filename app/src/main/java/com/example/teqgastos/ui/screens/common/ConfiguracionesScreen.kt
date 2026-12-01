@@ -50,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -75,6 +76,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.teqgastos.TeqGastosApp
 import com.example.teqgastos.data.datastore.ThemeMode
+import com.example.teqgastos.data.datastore.UserPreferences
+import com.example.teqgastos.data.remote.RetrofitClient
 import com.example.teqgastos.model.UserRole
 import com.example.teqgastos.ui.components.AccountSwitcherDialog
 import com.example.teqgastos.ui.components.TEQMED_PROFILES
@@ -106,6 +109,11 @@ fun ConfiguracionesScreen(
     val session by app.userPreferences.userSessionFlow.collectAsState(initial = null)
     val isOfflineSimulated by app.userPreferences.offlineSimulationFlow.collectAsState(initial = false)
     val isBiometricsEnabled by app.userPreferences.biometricsEnabledFlow.collectAsState(initial = true)
+    val savedApiUrl by app.userPreferences.apiBaseUrlFlow.collectAsState(initial = UserPreferences.DEFAULT_API_BASE_URL)
+
+    var apiUrlInput by remember(savedApiUrl) { mutableStateOf(savedApiUrl) }
+    var apiHealthSummary by remember { mutableStateOf<String?>(null) }
+    var isTestingApi by remember { mutableStateOf(false) }
 
     var showShimmerDemo by remember { mutableStateOf(false) }
     var showAccountSwitcherDialog by remember { mutableStateOf(false) }
@@ -371,15 +379,105 @@ fun ConfiguracionesScreen(
                                     val result = app.repository.forzarSincronizacionManual()
                                     if (result.isSuccess) {
                                         val summary = result.getOrNull()
-                                        snackbarHostState.showSnackbar("Sincronización completada (${summary?.gastosSincronizados ?: 0} gastos procesados).")
+                                        val modeTag = if (summary?.backendConectado == true) "API REST Online" else "Caché Local"
+                                        snackbarHostState.showSnackbar(
+                                            "Sincronización completada ($modeTag · ${summary?.gastosSincronizados ?: 0} enviados, ${summary?.registrosDescargados ?: 0} recibidos)."
+                                        )
                                     } else {
-                                        snackbarHostState.showSnackbar("Error al sincronizar: ${result.exceptionOrNull()?.message}")
+                                        snackbarHostState.showSnackbar("Aviso sincronización: ${result.exceptionOrNull()?.message}")
                                     }
                                 }
                             }
                         ) {
                             Icon(Icons.Default.Sync, contentDescription = "Sincronizar", tint = TeqPrimary)
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Configuración del Servidor API REST (Node.js / Express)
+                    Text(
+                        text = "Endpoint Servidor API REST",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Emulador: http://10.0.2.2:3000/ · USB/LAN: IP de tu equipo",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    OutlinedTextField(
+                        value = apiUrlInput,
+                        onValueChange = { apiUrlInput = it },
+                        singleLine = true,
+                        label = { Text("URL Base API REST") },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        FilterChip(
+                            selected = apiUrlInput == "http://10.0.2.2:3000/",
+                            onClick = { apiUrlInput = "http://10.0.2.2:3000/" },
+                            label = { Text("Emulador 10.0.2.2") }
+                        )
+                        FilterChip(
+                            selected = apiUrlInput == "http://127.0.0.1:3000/",
+                            onClick = { apiUrlInput = "http://127.0.0.1:3000/" },
+                            label = { Text("USB 127.0.0.1") }
+                        )
+                    }
+
+                    if (apiHealthSummary != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = apiHealthSummary!!,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (apiHealthSummary!!.startsWith("Online")) TeqSuccess else Color(0xFFEA580C),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Button(
+                        enabled = !isTestingApi,
+                        onClick = {
+                            coroutineScope.launch {
+                                isTestingApi = true
+                                val normalized = UserPreferences.normalizeBaseUrl(apiUrlInput)
+                                apiUrlInput = normalized
+                                app.userPreferences.setApiBaseUrl(normalized)
+                                RetrofitClient.setBaseUrl(normalized)
+
+                                val healthResult = app.repository.verificarSaludApi()
+                                isTestingApi = false
+                                if (healthResult.isSuccess) {
+                                    val h = healthResult.getOrNull()
+                                    val msg = "Online · ${h?.servicio ?: "API"} v${h?.version ?: "1.1"} (uptime ${h?.uptimeSegundos ?: 0}s)"
+                                    apiHealthSummary = msg
+                                    snackbarHostState.showSnackbar("Conectado exitosamente: $msg")
+                                } else {
+                                    val err = healthResult.exceptionOrNull()?.localizedMessage ?: "Sin respuesta"
+                                    apiHealthSummary = "Sin conexión a $normalized ($err)"
+                                    snackbarHostState.showSnackbar("URL guardada, pero el servidor no respondió ($err).")
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = TeqPrimary)
+                    ) {
+                        Text(if (isTestingApi) "Verificando API REST..." else "Guardar URL y Probar Conexión")
                     }
                 }
             }

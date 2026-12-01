@@ -1,14 +1,22 @@
 package com.example.teqgastos
 
+import com.example.teqgastos.data.datastore.UserPreferences
 import com.example.teqgastos.data.local.Converters
 import com.example.teqgastos.data.local.entity.GastoEntity
 import com.example.teqgastos.data.local.entity.RendicionEntity
+import com.example.teqgastos.data.remote.api.GastoDto
+import com.example.teqgastos.data.remote.api.RendicionDto
+import com.example.teqgastos.data.remote.api.toSyncRequest
+import com.example.teqgastos.data.security.PasswordHasher
+import com.example.teqgastos.model.EstadoGasto
 import com.example.teqgastos.model.EstadoRendicion
 import com.example.teqgastos.model.FormaPago
 import com.example.teqgastos.model.SyncStatus
+import com.example.teqgastos.model.UserRole
 import com.example.teqgastos.sync.SyncEngineState
 import com.example.teqgastos.sync.SyncSummary
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -114,5 +122,67 @@ class SyncOutboxPatternTest {
         val syncingState = SyncEngineState.Syncing("Gasto #12345", 0.5f)
         assertEquals(0.5f, syncingState.progress, 0.001f)
         assertEquals("Gasto #12345", syncingState.item)
+    }
+
+    @Test
+    fun testRestDtoMappersAndBaseUrlNormalization() {
+        assertEquals("http://10.0.2.2:3000/", UserPreferences.normalizeBaseUrl("10.0.2.2:3000"))
+        assertEquals("https://api.teqmed.cl/", UserPreferences.normalizeBaseUrl("https://api.teqmed.cl"))
+
+        val rendDto = RendicionDto(
+            id = 12L,
+            titulo = "Calibración UCI Temuco",
+            fechaInicio = "2026-11-20",
+            fechaFin = "2026-11-22",
+            tecnicoNombre = "Gerardo Galán",
+            tecnicoRut = "17.482.913-K",
+            centroCostoId = 6L,
+            centroCostoNombre = "Hospital Regional Temuco",
+            fondoInicial = 100000.0,
+            estado = "APROBADA_JEFATURA",
+            idempotencyKey = "uuid-rend-test-01"
+        )
+        val rendEntity = rendDto.toEntity(existingLocalId = 5L)
+        assertEquals(5L, rendEntity.id)
+        assertEquals(EstadoRendicion.APROBADA_JEFATURA, rendEntity.estado)
+        assertEquals(SyncStatus.SYNCED, rendEntity.syncStatus)
+
+        val gastoDto = GastoDto(
+            id = 44L,
+            rendicionId = 12L,
+            categoriaId = 1L,
+            categoriaNombre = "Combustible",
+            fechaGasto = "2026-11-21",
+            rutProveedor = "99.520.000-7",
+            nombreProveedor = "Copec Temuco",
+            nroComprobante = "FAC-99120",
+            montoClp = 35700.0,
+            formaPago = "REEMBOLSO_PROPIO",
+            estado = "APROBADO",
+            idempotencyKey = "uuid-gasto-test-01"
+        )
+        val gastoEntity = gastoDto.toEntity(localRendicionId = 5L, existingLocalId = 9L)
+        assertEquals(9L, gastoEntity.id)
+        assertEquals(5L, gastoEntity.rendicionId)
+        assertEquals(FormaPago.REEMBOLSO_PROPIO, gastoEntity.formaPago)
+        assertEquals(EstadoGasto.APROBADO, gastoEntity.estadoGasto)
+
+        val syncReq = gastoEntity.toSyncRequest(rendicionIdempotencyKey = rendEntity.idempotencyKey)
+        assertEquals("uuid-rend-test-01", syncReq.rendicionIdempotencyKey)
+        assertTrue(syncReq.esFacturaAfecta)
+    }
+
+    @Test
+    fun testPasswordHasherAndUserRoleConverters() {
+        val hash1 = PasswordHasher.hashPassword("miClave2026!")
+        val hash2 = PasswordHasher.hashPassword("miClave2026!")
+        assertNotEquals(hash1, hash2) // Sales aleatorias distintas por cada invocación
+        assertTrue(PasswordHasher.verifyPassword("miClave2026!", hash1))
+        assertFalse(PasswordHasher.verifyPassword("claveIncorrecta", hash1))
+        assertEquals("17482913K", PasswordHasher.normalizeRutKey("17.482.913-k"))
+
+        for (role in UserRole.values()) {
+            assertEquals(role, converters.toUserRole(converters.fromUserRole(role)))
+        }
     }
 }

@@ -6,6 +6,7 @@ import com.example.teqgastos.model.EstadoRendicion
 import com.example.teqgastos.model.FormaPago
 import com.example.teqgastos.model.SyncStatus
 import com.example.teqgastos.model.TipoMoneda
+import com.example.teqgastos.model.UserRole
 
 class Converters {
     @TypeConverter
@@ -56,5 +57,15 @@ class Converters {
         SyncStatus.valueOf(value)
     } catch (e: Exception) {
         SyncStatus.SYNCED
+    }
+
+    @TypeConverter
+    fun fromUserRole(value: UserRole): String = value.name
+
+    @TypeConverter
+    fun toUserRole(value: String): UserRole = try {
+        UserRole.valueOf(value)
+    } catch (e: Exception) {
+        UserRole.TECNICO
     }
 }

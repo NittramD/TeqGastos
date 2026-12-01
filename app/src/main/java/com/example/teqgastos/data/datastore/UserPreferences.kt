@@ -25,12 +25,28 @@ data class UserSession(
 
 class UserPreferences(private val context: Context) {
     companion object {
+        const val DEFAULT_API_BASE_URL = "http://10.0.2.2:3000/"
+
         val KEY_USER_NAME = stringPreferencesKey("user_name")
         val KEY_USER_RUT = stringPreferencesKey("user_rut")
         val KEY_USER_ROLE = stringPreferencesKey("user_role")
         val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         val KEY_OFFLINE_SIMULATION = booleanPreferencesKey("offline_simulation")
         val KEY_BIOMETRICS_ENABLED = booleanPreferencesKey("biometrics_enabled")
+        val KEY_API_BASE_URL = stringPreferencesKey("api_base_url")
+        val KEY_REMEMBER_USER = booleanPreferencesKey("remember_user")
+        val KEY_REMEMBERED_RUT = stringPreferencesKey("remembered_rut")
+
+        fun normalizeBaseUrl(rawUrl: String): String {
+            val trimmed = rawUrl.trim()
+            if (trimmed.isBlank()) return DEFAULT_API_BASE_URL
+            val withScheme = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                trimmed
+            } else {
+                "http://$trimmed"
+            }
+            return if (withScheme.endsWith("/")) withScheme else "$withScheme/"
+        }
     }
 
     val userSessionFlow: Flow<UserSession> = context.dataStore.data.map { preferences ->
@@ -85,6 +101,32 @@ class UserPreferences(private val context: Context) {
     suspend fun setBiometricsEnabled(enabled: Boolean) {
         context.dataStore.edit { preferences ->
             preferences[KEY_BIOMETRICS_ENABLED] = enabled
+        }
+    }
+
+    val apiBaseUrlFlow: Flow<String> = context.dataStore.data.map { preferences ->
+        normalizeBaseUrl(preferences[KEY_API_BASE_URL] ?: DEFAULT_API_BASE_URL)
+    }
+
+    suspend fun setApiBaseUrl(url: String) {
+        val normalized = normalizeBaseUrl(url)
+        context.dataStore.edit { preferences ->
+            preferences[KEY_API_BASE_URL] = normalized
+        }
+    }
+
+    val rememberUserFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
+        preferences[KEY_REMEMBER_USER] ?: true
+    }
+
+    val rememberedRutFlow: Flow<String> = context.dataStore.data.map { preferences ->
+        preferences[KEY_REMEMBERED_RUT] ?: ""
+    }
+
+    suspend fun saveRememberPreference(remember: Boolean, rut: String) {
+        context.dataStore.edit { preferences ->
+            preferences[KEY_REMEMBER_USER] = remember
+            preferences[KEY_REMEMBERED_RUT] = if (remember) rut else ""
         }
     }
 }

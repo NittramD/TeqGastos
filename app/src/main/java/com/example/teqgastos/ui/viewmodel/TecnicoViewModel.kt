@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 
 typealias TrasladoTeqRuta = com.example.teqgastos.model.TrasladoTeqRuta
 
@@ -45,13 +47,18 @@ class TecnicoViewModel(private val repository: TeqGastosRepository) : ViewModel(
 
     private val _uiMessage = MutableStateFlow<String?>(null)
     val uiMessage: StateFlow<String?> = _uiMessage.asStateFlow()
+    private val _isCreating = MutableStateFlow(false)
+    val isCreating: StateFlow<Boolean> = _isCreating.asStateFlow()
+    private var detailJob: Job? = null
 
     fun clearUiMessage() {
         _uiMessage.value = null
     }
 
     fun loadRendicionDetalle(rendicionId: Long) {
-        viewModelScope.launch {
+        detailJob?.cancel()
+        _currentRendicionConGastos.value = null
+        detailJob = viewModelScope.launch {
             repository.getRendicionConGastosFlow(rendicionId).collect {
                 _currentRendicionConGastos.value = it
             }
@@ -69,12 +76,20 @@ class TecnicoViewModel(private val repository: TeqGastosRepository) : ViewModel(
         fondoInicial: Double,
         onSuccess: (Long) -> Unit
     ) {
+        if (_isCreating.value) return
+        val errors = validateRendicion(titulo, centroCostoId, fechaInicio, fechaFin, fondoInicial)
+        if (!errors.isValid) {
+            _uiMessage.value = listOfNotNull(errors.titulo, errors.centro, errors.inicio, errors.fin, errors.fondo).first()
+            return
+        }
+        _isCreating.value = true
         viewModelScope.launch {
+            try {
             val id = repository.createRendicion(
                 RendicionEntity(
-                    titulo = titulo,
-                    fechaInicio = fechaInicio,
-                    fechaFin = fechaFin,
+                    titulo = titulo.trim(),
+                    fechaInicio = fechaInicio.trim(),
+                    fechaFin = fechaFin.trim(),
                     tecnicoNombre = tecnicoNombre,
                     tecnicoRut = tecnicoRut,
                     centroCostoId = centroCostoId,
@@ -84,6 +99,13 @@ class TecnicoViewModel(private val repository: TeqGastosRepository) : ViewModel(
                 )
             )
             onSuccess(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiMessage.value = "No se pudo guardar la rendición. Tus datos siguen aquí; vuelve a intentarlo."
+            } finally {
+                _isCreating.value = false
+            }
         }
     }
 
@@ -200,6 +222,10 @@ class TecnicoViewModel(private val repository: TeqGastosRepository) : ViewModel(
 
     fun getAuditoriaFlow(rendicionId: Long): kotlinx.coroutines.flow.Flow<List<com.example.teqgastos.data.local.entity.AuditoriaEntity>> {
         return repository.getAuditoriaFlow(rendicionId)
+    }
+
+    suspend fun obtenerTramosTeqRuta(fallback: List<TrasladoTeqRuta>): List<TrasladoTeqRuta> {
+        return repository.obtenerTramosTeqRuta(fallback)
     }
 
     class Factory(private val repository: TeqGastosRepository) : ViewModelProvider.Factory {

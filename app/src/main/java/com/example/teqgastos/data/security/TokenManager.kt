@@ -138,6 +138,26 @@ class TokenManager(context: Context) {
     }
 
     /**
+     * Indica si el token actual fue emitido localmente en modo offline/demo y requiere
+     * canjearse ante el backend REST real al recuperar conectividad.
+     */
+    fun isDemoToken(jwt: String? = getAccessToken()): Boolean {
+        if (jwt.isNullOrBlank()) return true
+        val parts = jwt.split(".")
+        if (parts.size < 2) return true
+        return try {
+            val decodedBytes = Base64.decode(
+                parts[1],
+                Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
+            )
+            val json = JSONObject(String(decodedBytes, Charsets.UTF_8))
+            json.optString("iss") == "teqmed-auth-service"
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    /**
      * Generador de tokens JWT válidos estructurados para modo offline/demo corporativo TEQMED SpA.
      */
     fun generateDemoJwt(

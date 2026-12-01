@@ -1,5 +1,6 @@
 *.iml
 .gradle
+.kotlin/
 /local.properties
 /.idea/caches
 /.idea/libraries
@@ -8,8 +9,17 @@
 /.idea/navEditor.xml
 /.idea/assetWizardSettings.xml
 .DS_Store
-/build
+build/
 /captures
 .externalNativeBuild
 .cxx
 local.properties
+*.log
+
+# Backend Node.js
+backend/node_modules/
+backend/dist/
+backend/uploads/
+backend/data/
+backend/.env
+backend/*.log

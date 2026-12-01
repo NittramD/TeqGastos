@@ -58,6 +58,14 @@ import com.example.teqgastos.ui.theme.TeqPrimary
 import com.example.teqgastos.ui.theme.TeqSuccess
 import com.example.teqgastos.ui.viewmodel.TecnicoViewModel
 import java.time.LocalDate
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.heightIn
+import com.example.teqgastos.ui.viewmodel.validateRendicion
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,28 +76,43 @@ fun NuevaRendicionScreen(
 ) {
     val centrosCosto by viewModel.centrosCosto.collectAsState()
 
-    var titulo by remember { mutableStateOf("") }
-    var fechaInicio by remember { mutableStateOf(LocalDate.now().toString()) }
-    var fechaFin by remember { mutableStateOf(LocalDate.now().plusDays(2).toString()) }
-    var selectedCentroCosto by remember { mutableStateOf<CentroCostoEntity?>(null) }
+    val initialDate by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
+    val initialEnd by rememberSaveable { mutableStateOf(LocalDate.now().plusDays(2).toString()) }
+    var titulo by rememberSaveable { mutableStateOf("") }
+    var fechaInicio by rememberSaveable { mutableStateOf(initialDate) }
+    var fechaFin by rememberSaveable { mutableStateOf(initialEnd) }
+    var selectedCentroId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val selectedCentroCosto = centrosCosto.firstOrNull { it.id == selectedCentroId }
     var expandedDropdown by remember { mutableStateOf(false) }
-    var fondoInicialInput by remember { mutableStateOf("") }
+    var fondoInicialInput by rememberSaveable { mutableStateOf("") }
+    val isCreating by viewModel.isCreating.collectAsState()
+    val uiMessage by viewModel.uiMessage.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var attempted by rememberSaveable { mutableStateOf(false) }
+    val fondo = if (fondoInicialInput.isBlank()) 0.0 else fondoInicialInput.toDoubleOrNull() ?: Double.NaN
+    val errors = validateRendicion(titulo, selectedCentroCosto?.id, fechaInicio, fechaFin, fondo)
+    LaunchedEffect(uiMessage) {
+        uiMessage?.let {
+            viewModel.clearUiMessage()
+            snackbarHostState.showSnackbar(it)
+        }
+    }
 
     var tituloError by remember { mutableStateOf<String?>(null) }
     var centroError by remember { mutableStateOf<String?>(null) }
     var showDiscardDialog by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
 
-    val isDirty = titulo.isNotBlank() || selectedCentroCosto != null || fondoInicialInput.isNotBlank()
+    val isDirty = titulo.isNotBlank() || selectedCentroId != null || fondoInicialInput.isNotBlank() || fechaInicio != initialDate || fechaFin != initialEnd
     val handleBack = {
-        if (isDirty) {
+        if (isCreating) { /* Wait for the pending save. */ } else if (isDirty) {
             showDiscardDialog = true
         } else {
             onNavigateBack()
         }
     }
 
-    BackHandler(enabled = isDirty, onBack = handleBack)
+    BackHandler(enabled = isDirty || isCreating, onBack = handleBack)
 
     if (showHelpDialog) {
         NielsenHelpDialog(onDismissRequest = { showHelpDialog = false })
@@ -112,11 +135,12 @@ fun NuevaRendicionScreen(
 
     Scaffold(
         containerColor = NeuBackground,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Nueva Comisión de Servicio", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
-                    IconButton(onClick = handleBack) {
+                    IconButton(onClick = handleBack, enabled = !isCreating) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Volver")
                     }
                 },
@@ -132,6 +156,7 @@ fun NuevaRendicionScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .imePadding()
                 .padding(padding)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -144,7 +169,7 @@ fun NuevaRendicionScreen(
                     color = TeqPrimary
                 )
                 Text(
-                    text = "Cree una rendición para agrupar los gastos de viaje y servicio.",
+                    text = "Primero crea la rendición; después agrega los gastos y envíala a jefatura. Los campos con * son obligatorios.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -154,6 +179,7 @@ fun NuevaRendicionScreen(
             item {
                 OutlinedTextField(
                     value = titulo,
+                    enabled = !isCreating,
                     onValueChange = {
                         titulo = it
                         tituloError = if (it.trim().length < 5) "Ingrese un motivo descriptivo (mín. 5 letras)" else null
@@ -178,14 +204,15 @@ fun NuevaRendicionScreen(
             item {
                 ExposedDropdownMenuBox(
                     expanded = expandedDropdown,
-                    onExpandedChange = { expandedDropdown = !expandedDropdown }
+                    onExpandedChange = { if (!isCreating && centrosCosto.isNotEmpty()) expandedDropdown = !expandedDropdown }
                 ) {
                     OutlinedTextField(
                         value = selectedCentroCosto?.let { "${it.codigo} - ${it.nombre}" } ?: "",
                         onValueChange = {},
                         readOnly = true,
+                        enabled = !isCreating && centrosCosto.isNotEmpty(),
                         label = { Text("Centro de Costo Asignado *") },
-                        placeholder = { Text("Seleccionar clínica u hospital") },
+                        placeholder = { Text(if (centrosCosto.isEmpty()) "Esperando centros de costo…" else "Seleccionar clínica u hospital") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedDropdown) },
                         isError = centroError != null,
                         supportingText = { centroError?.let { Text(it, color = MaterialTheme.colorScheme.error) } },
@@ -208,7 +235,7 @@ fun NuevaRendicionScreen(
                                     }
                                 },
                                 onClick = {
-                                    selectedCentroCosto = centro
+                                    selectedCentroId = centro.id
                                     centroError = null
                                     expandedDropdown = false
                                 }
@@ -220,24 +247,30 @@ fun NuevaRendicionScreen(
 
             // Rango de Fechas
             item {
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedTextField(
                         value = fechaInicio,
+                        enabled = !isCreating,
+                        isError = attempted && errors.inicio != null,
+                        supportingText = { Text(if (attempted) errors.inicio ?: "Formato: AAAA-MM-DD" else "Formato: AAAA-MM-DD") },
                         onValueChange = { fechaInicio = it },
                         label = { Text("Fecha Inicio (AAAA-MM-DD)") },
                         leadingIcon = { Icon(Icons.Default.CalendarMonth, contentDescription = null) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     )
                     OutlinedTextField(
                         value = fechaFin,
+                        enabled = !isCreating,
+                        isError = attempted && errors.fin != null,
+                        supportingText = { Text(if (attempted) errors.fin ?: "El mismo día o después del inicio." else "El mismo día o después del inicio.") },
                         onValueChange = { fechaFin = it },
                         label = { Text("Fecha Término") },
                         leadingIcon = { Icon(Icons.Default.CalendarMonth, contentDescription = null) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     )
                 }
@@ -247,11 +280,13 @@ fun NuevaRendicionScreen(
             item {
                 OutlinedTextField(
                     value = fondoInicialInput,
+                    enabled = !isCreating,
+                    isError = attempted && errors.fondo != null,
                     onValueChange = { fondoInicialInput = it.filter { char -> char.isDigit() } },
                     label = { Text("Fondo por Rendir Inicial (Opcional)") },
                     placeholder = { Text("Ej: 80000") },
                     prefix = { Text("$ ") },
-                    supportingText = { Text("Indique el monto si TEQMED le entregó dinero por adelantado.") },
+                    supportingText = { Text(if (attempted) errors.fondo ?: "Déjalo vacío si no recibiste un anticipo." else "Déjalo vacío si no recibiste un anticipo.") },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )
@@ -260,21 +295,13 @@ fun NuevaRendicionScreen(
             // Botón de Guardar
             item {
                 Spacer(modifier = Modifier.height(16.dp))
-                GlassmorphicButton(
+                Button(
                     onClick = {
-                        var isValid = true
-                        if (titulo.trim().length < 5) {
-                            tituloError = "El título debe tener al menos 5 caracteres."
-                            isValid = false
-                        }
-                        if (selectedCentroCosto == null) {
-                            centroError = "Debe seleccionar un centro de costo."
-                            isValid = false
-                        }
-
-                        if (isValid) {
+                        attempted = true
+                        tituloError = errors.titulo
+                        centroError = errors.centro
+                        if (errors.isValid && !isCreating) {
                             val centro = selectedCentroCosto!!
-                            val fondo = fondoInicialInput.toDoubleOrNull() ?: 0.0
                             viewModel.createRendicion(
                                 titulo = titulo.trim(),
                                 fechaInicio = fechaInicio.trim(),
@@ -292,12 +319,14 @@ fun NuevaRendicionScreen(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp),
-                    cornerRadius = 14.dp
+                        .heightIn(min = 54.dp),
+                    enabled = !isCreating && centrosCosto.isNotEmpty(),
+                    shape = RoundedCornerShape(14.dp)
                 ) {
-                    Icon(Icons.Default.Check, contentDescription = null, tint = Color.White)
+                    if (isCreating) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    else Icon(Icons.Default.Check, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Crear Rendición y Cargar Gastos", fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(if (isCreating) "Guardando rendición…" else "Crear rendición y agregar gastos", fontWeight = FontWeight.Bold)
                 }
             }
         }

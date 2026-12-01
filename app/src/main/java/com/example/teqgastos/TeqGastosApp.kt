@@ -2,13 +2,15 @@ package com.example.teqgastos
 
 import android.app.Application
 import com.example.teqgastos.data.datastore.UserPreferences
-import com.example.teqgastos.data.security.TokenManager
+import com.example.teqgastos.data.remote.RetrofitClient
 import com.example.teqgastos.data.repository.TeqGastosRepository
+import com.example.teqgastos.data.security.TokenManager
 import com.example.teqgastos.sync.SyncWorker
 import com.example.teqgastos.util.NetworkMonitor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 class TeqGastosApp : Application() {
@@ -32,6 +34,13 @@ class TeqGastosApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Mantener sincronizada en caliente la URL del servidor API REST desde DataStore
+        applicationScope.launch {
+            userPreferences.apiBaseUrlFlow.collectLatest { url ->
+                RetrofitClient.setBaseUrl(url)
+            }
+        }
+
         // Inicializar datos iniciales de TEQMED SpA en segundo plano
         applicationScope.launch {
             repository.seedDatabaseIfEmpty()

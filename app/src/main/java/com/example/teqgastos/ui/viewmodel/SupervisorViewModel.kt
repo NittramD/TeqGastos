@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 
 class SupervisorViewModel(private val repository: TeqGastosRepository) : ViewModel() {
 
@@ -28,6 +29,7 @@ class SupervisorViewModel(private val repository: TeqGastosRepository) : ViewMod
 
     private val _currentRendicion = MutableStateFlow<RendicionConGastos?>(null)
     val currentRendicion: StateFlow<RendicionConGastos?> = _currentRendicion.asStateFlow()
+    private var detailJob: Job? = null
 
     private val _uiMessage = MutableStateFlow<String?>(null)
     val uiMessage: StateFlow<String?> = _uiMessage.asStateFlow()
@@ -37,7 +39,9 @@ class SupervisorViewModel(private val repository: TeqGastosRepository) : ViewMod
     }
 
     fun loadRendicion(id: Long) {
-        viewModelScope.launch {
+        detailJob?.cancel()
+        _currentRendicion.value = null
+        detailJob = viewModelScope.launch {
             repository.getRendicionConGastosFlow(id).collect {
                 _currentRendicion.value = it
             }

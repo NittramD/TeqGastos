@@ -18,18 +18,20 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.SwitchAccount
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Warning
@@ -68,6 +70,8 @@ import com.example.teqgastos.sync.SyncEngineState
 import com.example.teqgastos.ui.components.AccountSwitcherDialog
 import com.example.teqgastos.ui.components.EstadoRendicionBadge
 import com.example.teqgastos.ui.components.SyncStatusBadge
+import com.example.teqgastos.ui.components.GlassmorphicBackground
+import com.example.teqgastos.ui.components.GlassmorphicCard
 import com.example.teqgastos.ui.components.GlassmorphicExtendedFab
 import com.example.teqgastos.ui.components.GlassmorphicFilterChip
 import com.example.teqgastos.ui.components.NielsenHelpDialog
@@ -97,6 +101,7 @@ fun TecnicoHomeScreen(
     networkMonitor: NetworkMonitor,
     onNavigateToNuevaRendicion: () -> Unit,
     onNavigateToDetalle: (Long) -> Unit,
+    onNavigateToMapaConductores: (() -> Unit)? = null,
     onNavigateToConfiguraciones: () -> Unit,
     onLogout: () -> Unit,
     onSwitchAccount: ((UserRole) -> Unit)? = null
@@ -215,7 +220,7 @@ fun TecnicoHomeScreen(
                         // Heurística #10: Ayuda y Documentación (Leyes de Nielsen y Políticas)
                         IconButton(onClick = { showHelpDialog = true }) {
                             Icon(
-                                imageVector = Icons.Default.HelpOutline,
+                                imageVector = Icons.AutoMirrored.Filled.HelpOutline,
                                 contentDescription = "Centro de Ayuda y Heurísticas de Nielsen",
                                 tint = TeqPrimary
                             )
@@ -301,6 +306,50 @@ fun TecnicoHomeScreen(
                         icon = Icons.Default.AttachMoney,
                         modifier = Modifier.weight(1f)
                     )
+                }
+            }
+
+            // Tarjeta Glassmorphic de Acceso Directo al Mapa de Seguimiento de Conductores
+            if (onNavigateToMapaConductores != null) {
+                item {
+                    GlassmorphicCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 18.dp,
+                        elevation = 5.dp,
+                        onClick = onNavigateToMapaConductores
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DirectionsCar,
+                                contentDescription = null,
+                                tint = TeqPrimary,
+                                modifier = Modifier.size(30.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Mapa de Seguimiento · TeqRuta GPS",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TeqPrimary
+                                )
+                                Text(
+                                    text = "Móvil KZ-RT-42 · Ver ruta en vivo, peajes TAG y telemetría",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Default.Map,
+                                contentDescription = "Abrir mapa",
+                                tint = Color(0xFF00838F),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -407,7 +456,7 @@ fun TecnicoHomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Sort,
+                        imageVector = Icons.AutoMirrored.Filled.Sort,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
                         tint = MaterialTheme.colorScheme.primary
