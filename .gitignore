@@ -2,12 +2,7 @@
 .gradle
 .kotlin/
 /local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
+.idea/
 .DS_Store
 build/
 /captures
@@ -23,3 +18,14 @@ backend/uploads/
 backend/data/
 backend/.env
 backend/*.log
+
+# Herramientas locales y agentes
+.agents/
+.codegraph/
+.engram/
+AGENTS.md
+
+# Material local de presentación y medios
+DEFENSA_PARCIAL3_GUIA.md
+DOCUMENTO_EXPLICATIVO_PROYECTO_TEQGASTOS.md
+*.mp4
