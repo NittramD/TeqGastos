@@ -16,9 +16,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,7 +30,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Badge
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -47,10 +48,11 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -72,28 +74,27 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.teqgastos.data.security.BiometricAuthManager
 import com.example.teqgastos.model.DemoAccount
 import com.example.teqgastos.model.DemoAccountsCatalog
 import com.example.teqgastos.model.UserRole
-import com.example.teqgastos.ui.components.GlassmorphicBackground
-import com.example.teqgastos.ui.components.GlassmorphicButton
-import com.example.teqgastos.ui.components.GlassmorphicCard
-import com.example.teqgastos.ui.components.NeumorphicButton
-import com.example.teqgastos.ui.components.NeumorphicCard
 import com.example.teqgastos.ui.components.NielsenHelpDialog
 import com.example.teqgastos.ui.components.RutValidator
+import com.example.teqgastos.ui.components.rutEditable
+import com.example.teqgastos.ui.components.RutVisualTransformation
+import com.example.teqgastos.ui.components.TeqButton
+import com.example.teqgastos.ui.components.TeqCard
 import com.example.teqgastos.ui.components.TeqGastosBrandLogo
-import com.example.teqgastos.ui.theme.NeuPressed
-import com.example.teqgastos.ui.theme.NeuSurface
+import com.example.teqgastos.ui.theme.TeqLime
+import com.example.teqgastos.ui.theme.TeqPaper
 import com.example.teqgastos.ui.theme.TeqPrimary
 import com.example.teqgastos.ui.viewmodel.AuthState
 import com.example.teqgastos.ui.viewmodel.AuthViewModel
@@ -103,7 +104,6 @@ fun LoginScreen(
     authViewModel: AuthViewModel,
     onLoginSuccess: (UserRole) -> Unit
 ) {
-    val session by authViewModel.userSession.collectAsState()
     val authState by authViewModel.authState.collectAsState()
     val savedRememberUser by authViewModel.rememberUser.collectAsState()
     val savedRememberedRut by authViewModel.rememberedRut.collectAsState()
@@ -111,19 +111,20 @@ fun LoginScreen(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
 
+    val isLoading = authState is AuthState.Loading
     var showHelpDialog by remember { mutableStateOf(false) }
 
-    // 0 = Iniciar Sesión, 1 = Crear Cuenta (Registro de Usuario)
+    // 0 = Iniciar sesión, 1 = Crear cuenta (Registro de Usuario)
     var authTabIndex by rememberSaveable { mutableIntStateOf(0) }
 
-    // Estado del formulario Iniciar Sesión
+    // Estado del formulario Iniciar sesión
     var rutInput by rememberSaveable { mutableStateOf("") }
     var passwordInput by rememberSaveable { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     var rememberMe by rememberSaveable { mutableStateOf(true) }
     var initializedFromPrefs by rememberSaveable { mutableStateOf(false) }
 
-    // Estado del formulario Crear Cuenta
+    // Estado del formulario Crear cuenta
     var regNombre by rememberSaveable { mutableStateOf("") }
     var regRut by rememberSaveable { mutableStateOf("") }
     var regEmail by rememberSaveable { mutableStateOf("") }
@@ -144,7 +145,7 @@ fun LoginScreen(
         if (!initializedFromPrefs) {
             rememberMe = savedRememberUser
             if (savedRememberUser && savedRememberedRut.isNotBlank() && rutInput.isBlank()) {
-                rutInput = savedRememberedRut
+                rutInput = savedRememberedRut.rutEditable()
             }
             initializedFromPrefs = true
         }
@@ -168,59 +169,36 @@ fun LoginScreen(
         NielsenHelpDialog(onDismissRequest = { showHelpDialog = false })
     }
 
-    GlassmorphicBackground {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Scaffold(
-            containerColor = Color.Transparent
+            modifier = Modifier.widthIn(max = 600.dp),
+            containerColor = MaterialTheme.colorScheme.background
         ) { padding ->
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+                verticalArrangement = Arrangement.Top
             ) {
-                // 1. Cabecera Corporativa TEQMED SpA
                 item {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.End
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp)
+                            .clip(RoundedCornerShape(24.dp)).background(TeqPrimary).padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        TeqGastosBrandLogo(size = 56.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("TeqGastos", style = MaterialTheme.typography.headlineMedium,
+                                fontFamily = FontFamily.Serif, color = TeqPaper)
+                            Text("TEQMED SpA", style = MaterialTheme.typography.labelMedium, color = TeqLime)
+                        }
                         IconButton(onClick = { showHelpDialog = true }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.HelpOutline,
-                                contentDescription = "Guía y Usabilidad (Leyes de Nielsen)",
-                                tint = TeqPrimary
-                            )
+                            Icon(Icons.AutoMirrored.Filled.HelpOutline, "Ayuda", tint = TeqPaper)
                         }
                     }
-
-                    TeqGastosBrandLogo(
-                        size = 88.dp,
-                        animated = true
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "TEQMED SpA",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = TeqPrimary
-                    )
-                    Text(
-                        text = "TeqGastos – Portal de Colaboradores",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "Mantenimiento y Equipamiento Médico · Macrozona Sur",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.outline
-                    )
-
-                    Spacer(modifier = Modifier.height(18.dp))
                 }
 
                 // 2. Banner de Feedback de Error Animado
@@ -272,32 +250,30 @@ fun LoginScreen(
                     }
                 }
 
-                // 3. Tarjeta Principal Neumórfica: Iniciar Sesión / Crear Cuenta
+                // 3. Tarjeta Principal Neumórfica: Iniciar sesión / Crear cuenta
                 item {
-                    val isLoading = authState is AuthState.Loading
                     val textFieldColors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = TeqPrimary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                        focusedContainerColor = NeuSurface,
-                        unfocusedContainerColor = NeuSurface
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface
                     )
 
-                    NeumorphicCard(
+                    TeqCard(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 22.dp,
-                        elevation = 5.dp
                     ) {
-                        // Selector Segmentado: Iniciar Sesión vs Crear Cuenta
+                        // Selector Segmentado: Iniciar sesión vs Crear cuenta
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(NeuPressed)
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
                                 .padding(4.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             AuthModeTabButton(
-                                title = "Iniciar Sesión",
+                                title = "Iniciar sesión",
                                 icon = Icons.Default.LockOpen,
                                 selected = authTabIndex == 0,
                                 modifier = Modifier.weight(1f),
@@ -307,7 +283,7 @@ fun LoginScreen(
                                 }
                             )
                             AuthModeTabButton(
-                                title = "Crear Cuenta",
+                                title = "Crear cuenta",
                                 icon = Icons.Default.PersonAdd,
                                 selected = authTabIndex == 1,
                                 modifier = Modifier.weight(1f),
@@ -321,31 +297,17 @@ fun LoginScreen(
                         Spacer(modifier = Modifier.height(16.dp))
 
                         if (authTabIndex == 0) {
-                            // --- FORMULARIO INICIAR SESIÓN ---
-                            Text(
-                                text = "Acceso de Usuarios",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = TeqPrimary
-                            )
-                            Text(
-                                text = "Ingrese con su RUT y contraseña registrada en TEQMED:",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            Spacer(modifier = Modifier.height(14.dp))
-
                             OutlinedTextField(
                                 value = rutInput,
+                                visualTransformation = RutVisualTransformation,
                                 onValueChange = { input ->
-                                    rutInput = RutValidator.formatRut(input)
+                                    rutInput = input.rutEditable()
                                     if (authState is AuthState.Error) authViewModel.resetAuthState()
                                 },
-                                label = { Text("RUT Usuario") },
+                                label = { Text("RUT") },
                                 placeholder = { Text("Ej: 17.482.913-K") },
                                 leadingIcon = {
-                                    Icon(Icons.Default.Badge, contentDescription = null, tint = TeqPrimary)
+                                    Icon(Icons.Default.Badge, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 },
                                 trailingIcon = {
                                     if (rutInput.isNotEmpty()) {
@@ -353,7 +315,7 @@ fun LoginScreen(
                                             Icon(
                                                 imageVector = Icons.Default.CheckCircle,
                                                 contentDescription = "RUT Válido",
-                                                tint = Color(0xFF2E7D32)
+                                                tint = MaterialTheme.colorScheme.primary
                                             )
                                         } else if (rutInput.length >= 8) {
                                             Icon(
@@ -368,11 +330,11 @@ fun LoginScreen(
                                 supportingText = {
                                     if (rutInput.length >= 8 && !isLoginRutValid) {
                                         Text(
-                                            text = "Dígito verificador inválido (Módulo 11)",
+                                            text = "Revisa el dígito verificador del RUT",
                                             color = MaterialTheme.colorScheme.error
                                         )
                                     } else if (isLoginRutValid) {
-                                        Text(text = "RUT chileno verificado", color = Color(0xFF2E7D32))
+                                        Text(text = "RUT válido", color = MaterialTheme.colorScheme.primary)
                                     }
                                 },
                                 singleLine = true,
@@ -396,14 +358,14 @@ fun LoginScreen(
                                 label = { Text("Contraseña") },
                                 placeholder = { Text("Ingrese su contraseña") },
                                 leadingIcon = {
-                                    Icon(Icons.Default.Lock, contentDescription = null, tint = TeqPrimary)
+                                    Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 },
                                 trailingIcon = {
                                     IconButton(onClick = { passwordVisible = !passwordVisible }) {
                                         Icon(
                                             imageVector = if (passwordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                                             contentDescription = if (passwordVisible) "Ocultar clave" else "Mostrar clave",
-                                            tint = TeqPrimary
+                                            tint = MaterialTheme.colorScheme.primary
                                         )
                                     }
                                 },
@@ -415,6 +377,7 @@ fun LoginScreen(
                                 ),
                                 keyboardActions = KeyboardActions(
                                     onDone = {
+                                        if (isLoading) return@KeyboardActions
                                         focusManager.clearFocus()
                                         authViewModel.loginWithCredentials(rutInput, passwordInput, rememberMe)
                                     }
@@ -434,10 +397,10 @@ fun LoginScreen(
                                 Checkbox(
                                     checked = rememberMe,
                                     onCheckedChange = { rememberMe = it },
-                                    colors = CheckboxDefaults.colors(checkedColor = TeqPrimary)
+                                    colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
                                 )
                                 Text(
-                                    text = "Recordar mi RUT en este dispositivo",
+                                    text = "Recordar mi RUT",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -445,92 +408,74 @@ fun LoginScreen(
 
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            GlassmorphicButton(
+                            TeqButton(
+                                enabled = !isLoading,
                                 onClick = {
                                     focusManager.clearFocus()
                                     authViewModel.loginWithCredentials(rutInput, passwordInput, rememberMe)
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(54.dp),
-                                cornerRadius = 16.dp,
-                                elevation = 6.dp
+                                    .heightIn(min = 52.dp),
                             ) {
                                 if (isLoading) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(22.dp),
-                                        color = Color.White,
+                                        color = LocalContentColor.current,
                                         strokeWidth = 2.5.dp
                                     )
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Text(
-                                        text = "Verificando credenciales...",
+                                        text = "Verificando…",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color.White
+                                        color = LocalContentColor.current
                                     )
                                 } else {
                                     Icon(
                                         imageVector = Icons.Default.LockOpen,
                                         contentDescription = null,
-                                        tint = Color.White,
+                                        tint = LocalContentColor.current,
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Text(
-                                        text = "Iniciar Sesión",
+                                        text = "Iniciar sesión",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color.White
+                                        color = LocalContentColor.current
                                     )
                                 }
                             }
 
                             if (isBiometricAvailable) {
                                 Spacer(modifier = Modifier.height(12.dp))
-                                NeumorphicButton(
+                                OutlinedButton(
                                     onClick = {
                                         focusManager.clearFocus()
                                         authViewModel.loginWithBiometrics(context, onSuccess = {})
                                     },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(48.dp),
-                                    cornerRadius = 14.dp,
-                                    elevation = 3.dp,
-                                    backgroundColor = NeuSurface
+                                        .heightIn(min = 48.dp),
+                                    enabled = !isLoading
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Fingerprint,
                                         contentDescription = "Huella Digital",
-                                        tint = TeqPrimary,
+                                        tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(22.dp)
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Text(
-                                        text = "Ingreso Biométrico (${session.nombre})",
+                                        text = "Usar biometría",
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = TeqPrimary
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 }
                             }
                         } else {
-                            // --- FORMULARIO CREAR CUENTA (REGISTRO DE USUARIOS) ---
-                            Text(
-                                text = "Registro de Nuevo Usuario",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = TeqPrimary
-                            )
-                            Text(
-                                text = "Cree su cuenta personal sincronizada con la API REST y SQLite:",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            Spacer(modifier = Modifier.height(14.dp))
-
                             OutlinedTextField(
                                 value = regNombre,
                                 onValueChange = {
@@ -540,7 +485,7 @@ fun LoginScreen(
                                 label = { Text("Nombre y Apellido") },
                                 placeholder = { Text("Ej: Camila Rojas") },
                                 leadingIcon = {
-                                    Icon(Icons.Default.Person, contentDescription = null, tint = TeqPrimary)
+                                    Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(
@@ -556,14 +501,15 @@ fun LoginScreen(
 
                             OutlinedTextField(
                                 value = regRut,
+                                visualTransformation = RutVisualTransformation,
                                 onValueChange = { input ->
-                                    regRut = RutValidator.formatRut(input)
+                                    regRut = input.rutEditable()
                                     if (authState is AuthState.Error) authViewModel.resetAuthState()
                                 },
-                                label = { Text("RUT Chileno") },
+                                label = { Text("RUT") },
                                 placeholder = { Text("Ej: 18.312.509-5") },
                                 leadingIcon = {
-                                    Icon(Icons.Default.Badge, contentDescription = null, tint = TeqPrimary)
+                                    Icon(Icons.Default.Badge, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 },
                                 trailingIcon = {
                                     if (regRut.isNotEmpty()) {
@@ -571,7 +517,7 @@ fun LoginScreen(
                                             Icon(
                                                 imageVector = Icons.Default.CheckCircle,
                                                 contentDescription = "RUT Válido",
-                                                tint = Color(0xFF2E7D32)
+                                                tint = MaterialTheme.colorScheme.primary
                                             )
                                         } else if (regRut.length >= 8) {
                                             Icon(
@@ -586,7 +532,7 @@ fun LoginScreen(
                                 supportingText = {
                                     if (regRut.length >= 8 && !isRegRutValid) {
                                         Text(
-                                            text = "Dígito verificador inválido (Módulo 11)",
+                                            text = "Revisa el dígito verificador del RUT",
                                             color = MaterialTheme.colorScheme.error
                                         )
                                     }
@@ -612,7 +558,7 @@ fun LoginScreen(
                                 label = { Text("Correo Corporativo") },
                                 placeholder = { Text("usuario@teqmed.cl") },
                                 leadingIcon = {
-                                    Icon(Icons.Default.Email, contentDescription = null, tint = TeqPrimary)
+                                    Icon(Icons.Default.Email, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(
@@ -627,7 +573,7 @@ fun LoginScreen(
                             Spacer(modifier = Modifier.height(10.dp))
 
                             Text(
-                                text = "Rol Asignado en TEQMED:",
+                                text = "Rol en TEQMED",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -655,8 +601,8 @@ fun LoginScreen(
                                             )
                                         },
                                         colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = TeqPrimary,
-                                            selectedLabelColor = Color.White
+                                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
                                         ),
                                         modifier = Modifier.weight(1f)
                                     )
@@ -671,14 +617,14 @@ fun LoginScreen(
                                 label = { Text("Crear Contraseña") },
                                 placeholder = { Text("Mínimo 4 caracteres") },
                                 leadingIcon = {
-                                    Icon(Icons.Default.Lock, contentDescription = null, tint = TeqPrimary)
+                                    Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 },
                                 trailingIcon = {
                                     IconButton(onClick = { regPasswordVisible = !regPasswordVisible }) {
                                         Icon(
                                             imageVector = if (regPasswordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                                             contentDescription = null,
-                                            tint = TeqPrimary
+                                            tint = MaterialTheme.colorScheme.primary
                                         )
                                     }
                                 },
@@ -701,7 +647,7 @@ fun LoginScreen(
                                 onValueChange = { regConfirmPassword = it },
                                 label = { Text("Confirmar Contraseña") },
                                 leadingIcon = {
-                                    Icon(Icons.Default.Lock, contentDescription = null, tint = TeqPrimary)
+                                    Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 },
                                 isError = passwordsMismatch,
                                 supportingText = {
@@ -720,6 +666,7 @@ fun LoginScreen(
                                 ),
                                 keyboardActions = KeyboardActions(
                                     onDone = {
+                                        if (isLoading) return@KeyboardActions
                                         focusManager.clearFocus()
                                         authViewModel.registerUser(
                                             nombre = regNombre,
@@ -739,7 +686,8 @@ fun LoginScreen(
 
                             Spacer(modifier = Modifier.height(14.dp))
 
-                            GlassmorphicButton(
+                            TeqButton(
+                                enabled = !isLoading,
                                 onClick = {
                                     focusManager.clearFocus()
                                     authViewModel.registerUser(
@@ -754,14 +702,12 @@ fun LoginScreen(
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(54.dp),
-                                cornerRadius = 16.dp,
-                                elevation = 6.dp
+                                    .heightIn(min = 52.dp),
                             ) {
                                 if (isLoading) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(22.dp),
-                                        color = Color.White,
+                                        color = LocalContentColor.current,
                                         strokeWidth = 2.5.dp
                                     )
                                     Spacer(modifier = Modifier.width(12.dp))
@@ -769,21 +715,21 @@ fun LoginScreen(
                                         text = "Registrando cuenta...",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color.White
+                                        color = LocalContentColor.current
                                     )
                                 } else {
                                     Icon(
                                         imageVector = Icons.Default.PersonAdd,
                                         contentDescription = null,
-                                        tint = Color.White,
+                                        tint = LocalContentColor.current,
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Text(
-                                        text = "Registrar e Ingresar",
+                                        text = "Crear cuenta e ingresar",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color.White
+                                        color = LocalContentColor.current
                                     )
                                 }
                             }
@@ -793,43 +739,12 @@ fun LoginScreen(
                     Spacer(modifier = Modifier.height(24.dp))
                 }
 
-                // 4. Accesos Rápidos para Probar Roles (DemoAccountsCatalog)
                 item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        HorizontalDivider(modifier = Modifier.weight(1f))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Bolt,
-                                contentDescription = null,
-                                tint = TeqPrimary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "Accesos Rápidos · Probar Roles",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = TeqPrimary,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        HorizontalDivider(modifier = Modifier.weight(1f))
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = "Toque una tarjeta para autocompletar sus credenciales en el login, o pulse \"Entrar\" para ingresar directo al rol:",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth(),
-                        textAlign = TextAlign.Start
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Text("Accesos de prueba", style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.fillMaxWidth())
+                    Text("Toca un perfil para completar los datos o elige Entrar.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp))
                 }
 
                 DemoAccountsCatalog.ALL_ACCOUNTS.forEach { account ->
@@ -839,15 +754,16 @@ fun LoginScreen(
                             UserRole.SUPERVISOR -> Icons.Default.SupervisorAccount
                             UserRole.FINANZAS -> Icons.Default.AccountBalance
                         }
-                        NeuRoleSelectionCard(
+                        RoleSelectionCard(
                             account = account,
                             icon = roleIcon,
-                            isSelected = session.rol == account.role,
+                            isSelected = rutInput.equals(account.rut.rutEditable(), ignoreCase = true) && authTabIndex == 0,
+                            enabled = !isLoading,
                             onSelect = {
                                 authViewModel.resetAuthState()
                                 authViewModel.switchRole(account.role)
                                 authTabIndex = 0
-                                rutInput = account.rut
+                                rutInput = account.rut.rutEditable()
                                 passwordInput = account.claveDemo
                             },
                             onQuickEnter = {
@@ -878,20 +794,20 @@ private fun AuthModeTabButton(
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.height(42.dp),
+        modifier = modifier.heightIn(min = 48.dp),
         shape = RoundedCornerShape(11.dp),
-        color = if (selected) TeqPrimary else Color.Transparent,
-        shadowElevation = if (selected) 3.dp else 0.dp
+        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+        shadowElevation = 0.dp
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = 10.dp)
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(16.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
@@ -899,40 +815,40 @@ private fun AuthModeTabButton(
                 text = title,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
 }
 
 @Composable
-fun NeuRoleSelectionCard(
+fun RoleSelectionCard(
     account: DemoAccount,
     icon: ImageVector,
     isSelected: Boolean,
+    enabled: Boolean,
     onSelect: () -> Unit,
     onQuickEnter: () -> Unit
 ) {
-    GlassmorphicCard(
+    TeqCard(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 18.dp,
-        elevation = if (isSelected) 7.dp else 3.dp,
-        backgroundColor = if (isSelected) Color(0xEBFFFFFF) else Color(0xC8FFFFFF),
-        onClick = onSelect
+        backgroundColor = if (isSelected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
+        onClick = onSelect.takeIf { enabled }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
                 shape = CircleShape,
-                color = if (isSelected) TeqPrimary else TeqPrimary.copy(alpha = 0.12f),
+                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier.size(44.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = if (isSelected) Color.White else TeqPrimary,
+                        tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -940,45 +856,26 @@ fun NeuRoleSelectionCard(
 
             Spacer(modifier = Modifier.width(12.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = account.role.displayName,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "${account.nombre} · ${account.rut}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TeqPrimary,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "Autocompletar (${account.claveDemo})" + (account.patenteVehiculo?.let { " · Móvil $it" } ?: ""),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF00838F),
-                    fontWeight = FontWeight.Medium
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = account.resumenPermisos,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
-                )
-            }
+            Text(
+                text = account.role.displayName,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
 
             Spacer(modifier = Modifier.width(8.dp))
             Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = if (isSelected) TeqPrimary else TeqPrimary.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(50),
+                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                enabled = enabled,
                 onClick = onQuickEnter
             ) {
                 Text(
                     text = "Entrar",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = if (isSelected) Color.White else TeqPrimary,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp)
                 )
             }
         }

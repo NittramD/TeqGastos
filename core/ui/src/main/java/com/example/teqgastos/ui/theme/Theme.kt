@@ -15,56 +15,84 @@ import androidx.compose.ui.platform.LocalContext
 
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
 
-@Composable
-fun neuBackgroundColor(): Color = if (LocalIsDarkTheme.current) NeuDarkBackground else NeuBackground
-
-@Composable
-fun neuSurfaceColor(): Color = if (LocalIsDarkTheme.current) NeuDarkSurface else NeuSurface
-
 private val DarkColorScheme = darkColorScheme(
-    primary = TeqDarkPrimary,
-    onPrimary = TeqDarkOnPrimary,
-    primaryContainer = TeqDarkPrimaryContainer,
-    onPrimaryContainer = Color(0xFFD1E4FF),
-    secondary = Color(0xFF4FD8EB),
-    onSecondary = Color(0xFF00363D),
-    secondaryContainer = Color(0xFF004F58),
-    onSecondaryContainer = Color(0xFF97F0FF),
-    background = NeuDarkBackground,
-    onBackground = Color(0xFFF1F5F9),
-    surface = NeuDarkSurface,
-    onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = Color(0xFF334155),
-    onSurfaceVariant = Color(0xFFCBD5E1),
-    error = Color(0xFFFFB4AB),
-    errorContainer = Color(0xFF93000A)
+    primary = TeqLime,
+    onPrimary = TeqPrimary,
+    primaryContainer = TeqPrimary,
+    onPrimaryContainer = TeqLime,
+    secondary = TeqSand,
+    onSecondary = TeqInk,
+    secondaryContainer = TeqLimeSoft,
+    onSecondaryContainer = TeqInk,
+    tertiary = Color(0xFFE8C397),
+    onTertiary = TeqInk,
+    tertiaryContainer = TeqSand,
+    onTertiaryContainer = TeqInk,
+    background = TeqNight,
+    onBackground = TeqPaper,
+    surface = TeqNightSurface,
+    onSurface = TeqPaper,
+    surfaceVariant = Color(0xFF29483F),
+    onSurfaceVariant = Color(0xFFAFC7BD),
+    surfaceDim = TeqNight,
+    surfaceBright = Color(0xFF345348),
+    surfaceContainerLowest = TeqNight,
+    surfaceContainerLow = Color(0xFF132C27),
+    surfaceContainer = TeqNightSurface,
+    surfaceContainerHigh = Color(0xFF203D35),
+    surfaceContainerHighest = Color(0xFF29483F),
+    outline = Color(0xFF9CB6AB),
+    outlineVariant = Color(0xFF436158),
+    inverseSurface = TeqLinen,
+    inverseOnSurface = TeqInk,
+    inversePrimary = TeqPrimary,
+    error = Color(0xFFFFB4A9),
+    onError = Color(0xFF531711),
+    errorContainer = Color(0xFF662B25),
+    onErrorContainer = Color(0xFFFFDAD6)
 )
 
 private val LightColorScheme = lightColorScheme(
     primary = TeqPrimary,
-    onPrimary = TeqOnPrimary,
-    primaryContainer = TeqPrimaryContainer,
-    onPrimaryContainer = TeqOnPrimaryContainer,
+    onPrimary = TeqPaper,
+    primaryContainer = TeqLime,
+    onPrimaryContainer = TeqPrimary,
     secondary = TeqSecondary,
-    onSecondary = TeqOnSecondary,
-    secondaryContainer = TeqSecondaryContainer,
-    onSecondaryContainer = TeqOnSecondaryContainer,
-    tertiary = TeqTertiary,
-    tertiaryContainer = TeqTertiaryContainer,
-    background = NeuBackground,
-    onBackground = TeqOnBackground,
-    surface = NeuSurface,
-    onSurface = TeqOnSurface,
-    surfaceVariant = TeqSurfaceVariant,
-    onSurfaceVariant = TeqOnSurfaceVariant,
+    onSecondary = TeqPaper,
+    secondaryContainer = TeqLimeSoft,
+    onSecondaryContainer = TeqInk,
+    tertiary = TeqWarning,
+    onTertiary = TeqPaper,
+    tertiaryContainer = TeqSand,
+    onTertiaryContainer = TeqInk,
+    background = TeqLinen,
+    onBackground = TeqInk,
+    surface = TeqPaper,
+    onSurface = TeqInk,
+    surfaceVariant = Color(0xFFE1E4D9),
+    onSurfaceVariant = Color(0xFF4B5E56),
+    surfaceDim = TeqLinen,
+    surfaceBright = TeqPaper,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF7F4EC),
+    surfaceContainer = Color(0xFFF1EEE6),
+    surfaceContainerHigh = Color(0xFFE6E5DC),
+    surfaceContainerHighest = Color(0xFFDEDED4),
+    outline = Color(0xFF596B60),
+    outlineVariant = Color(0xFFBBC4B8),
+    inverseSurface = TeqPrimary,
+    inverseOnSurface = TeqPaper,
+    inversePrimary = TeqLime,
     error = TeqError,
-    errorContainer = TeqErrorContainer
+    onError = Color.White,
+    errorContainer = TeqErrorContainer,
+    onErrorContainer = Color(0xFF641E18)
 )
 
 @Composable
 fun TeqGastosTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = false, // Mantener branding TEQMED
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {
@@ -75,12 +103,7 @@ fun TeqGastosTheme(
         darkTheme -> DarkColorScheme
         else -> LightColorScheme
     }
-
     CompositionLocalProvider(LocalIsDarkTheme provides darkTheme) {
-        MaterialTheme(
-            colorScheme = colorScheme,
-            typography = Typography,
-            content = content
-        )
+        MaterialTheme(colorScheme = colorScheme, typography = Typography, content = content)
     }
 }

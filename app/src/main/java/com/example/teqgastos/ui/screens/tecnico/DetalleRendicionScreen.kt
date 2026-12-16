@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.AltRoute
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
@@ -29,8 +31,6 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Hotel
 import androidx.compose.material.icons.filled.LocalGasStation
@@ -41,21 +41,17 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Toll
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -72,6 +68,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,27 +77,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.teqgastos.data.local.entity.GastoEntity
+import com.example.teqgastos.data.repository.PaginaLista
 import com.example.teqgastos.model.EstadoGasto
 import com.example.teqgastos.model.EstadoRendicion
 import com.example.teqgastos.model.FormaPago
 import com.example.teqgastos.ui.components.EstadoGastoBadge
 import com.example.teqgastos.ui.components.EstadoRendicionBadge
-import com.example.teqgastos.ui.components.SyncStatusBadge
-import com.example.teqgastos.ui.components.GlassmorphicButton
-import com.example.teqgastos.ui.components.GlassmorphicCard
-import com.example.teqgastos.ui.components.GlassmorphicExtendedFab
 import com.example.teqgastos.ui.components.NielsenHelpDialog
-import com.example.teqgastos.ui.components.NeumorphicCard
+import com.example.teqgastos.ui.components.SyncStatusBadge
 import com.example.teqgastos.ui.components.TeqAuditTimelineDialog
+import com.example.teqgastos.ui.components.TeqButton
+import com.example.teqgastos.ui.components.TeqCard
 import com.example.teqgastos.ui.components.TeqConfirmationDialog
+import com.example.teqgastos.ui.components.TeqExtendedFab
 import com.example.teqgastos.ui.components.TeqFondoSemaforoBar
 import com.example.teqgastos.ui.components.TeqGastosAnalyticsDialog
 import com.example.teqgastos.ui.components.formatClp
-import com.example.teqgastos.ui.theme.NeuBackground
-import com.example.teqgastos.ui.theme.neuBackgroundColor
+import com.example.teqgastos.ui.screens.NavegacionPagina
+import com.example.teqgastos.ui.screens.SelectorBandeja
 import com.example.teqgastos.ui.theme.TeqPrimary
-import com.example.teqgastos.ui.theme.TeqSecondary
-import com.example.teqgastos.ui.theme.TeqWarning
 import com.example.teqgastos.ui.viewmodel.TecnicoViewModel
 
 enum class OrdenGasto(val label: String) {
@@ -128,7 +123,7 @@ fun DetalleRendicionScreen(
     }
 
     val rendicionConGastos by viewModel.currentRendicionConGastos.collectAsState()
-    val auditorias by viewModel.getAuditoriaFlow(rendicionId).collectAsState(initial = emptyList())
+    val auditorias by remember(viewModel, rendicionId) { viewModel.getAuditoriaFlow(rendicionId) }.collectAsState(initial = emptyList())
     val snackbarHostState = remember { SnackbarHostState() }
     val uiMessage by viewModel.uiMessage.collectAsState()
 
@@ -138,10 +133,11 @@ fun DetalleRendicionScreen(
     var showAnalyticsDialog by remember { mutableStateOf(false) }
     var showTimelineDialog by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
-    var selectedCategoria by remember { mutableStateOf<String?>(null) }
-    var selectedFormaPago by remember { mutableStateOf<FormaPago?>(null) }
-    var currentOrden by remember { mutableStateOf(OrdenGasto.FECHA_DESC) }
+    var searchQuery by rememberSaveable(rendicionId) { mutableStateOf("") }
+    var selectedCategoria by rememberSaveable(rendicionId) { mutableStateOf<String?>(null) }
+    var selectedFormaPago by rememberSaveable(rendicionId) { mutableStateOf<FormaPago?>(null) }
+    var currentOrden by rememberSaveable(rendicionId) { mutableStateOf(OrdenGasto.FECHA_DESC) }
+    var indice by rememberSaveable(rendicionId, searchQuery, selectedCategoria, selectedFormaPago, currentOrden) { mutableStateOf(0) }
 
     LaunchedEffect(uiMessage) {
         uiMessage?.let {
@@ -203,9 +199,9 @@ fun DetalleRendicionScreen(
     }
 
     if (rendicionConGastos == null) {
-        Scaffold(containerColor = neuBackgroundColor()) { padding ->
+        Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
             Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = TeqPrimary)
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
         }
         return
@@ -250,8 +246,12 @@ fun DetalleRendicionScreen(
         }
     }
 
+    val pagina = PaginaLista.deLista(filteredAndSortedGastos, indice)
+    LaunchedEffect(pagina.indice) { indice = pagina.indice }
+    val hayFiltros = searchQuery.isNotBlank() || selectedCategoria != null || selectedFormaPago != null
+
     Scaffold(
-        containerColor = neuBackgroundColor(),
+        containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
@@ -282,7 +282,7 @@ fun DetalleRendicionScreen(
                     EstadoRendicionBadge(estado = r.estado)
                     Box {
                         IconButton(onClick = { showOverflowMenu = !showOverflowMenu }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "Más opciones", tint = TeqPrimary)
+                            Icon(Icons.Default.MoreVert, contentDescription = "Más opciones", tint = MaterialTheme.colorScheme.primary)
                         }
                         DropdownMenu(
                             expanded = showOverflowMenu,
@@ -290,7 +290,7 @@ fun DetalleRendicionScreen(
                         ) {
                             DropdownMenuItem(
                                 text = { Text("Ver Tramos en Mapa") },
-                                leadingIcon = { Icon(Icons.Default.Map, contentDescription = null, tint = TeqPrimary) },
+                                leadingIcon = { Icon(Icons.Default.Map, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                 onClick = {
                                     showOverflowMenu = false
                                     onNavigateToMapa(rendicionId)
@@ -298,7 +298,7 @@ fun DetalleRendicionScreen(
                             )
                             DropdownMenuItem(
                                 text = { Text("Análisis Financiero de Gastos") },
-                                leadingIcon = { Icon(Icons.Default.PieChart, contentDescription = null, tint = TeqPrimary) },
+                                leadingIcon = { Icon(Icons.Default.PieChart, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                 onClick = {
                                     showOverflowMenu = false
                                     showAnalyticsDialog = true
@@ -306,7 +306,7 @@ fun DetalleRendicionScreen(
                             )
                             DropdownMenuItem(
                                 text = { Text("Trazabilidad y Auditoría") },
-                                leadingIcon = { Icon(Icons.Default.History, contentDescription = null, tint = TeqPrimary) },
+                                leadingIcon = { Icon(Icons.Default.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                 onClick = {
                                     showOverflowMenu = false
                                     showTimelineDialog = true
@@ -314,7 +314,7 @@ fun DetalleRendicionScreen(
                             )
                             DropdownMenuItem(
                                 text = { Text("Ayuda y Políticas") },
-                                leadingIcon = { Icon(Icons.Default.HelpOutline, contentDescription = null, tint = TeqPrimary) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                 onClick = {
                                     showOverflowMenu = false
                                     showHelpDialog = true
@@ -323,22 +323,21 @@ fun DetalleRendicionScreen(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = neuBackgroundColor())
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
             )
         },
         floatingActionButton = {
             if (isEditable) {
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GlassmorphicButton(
+                    TeqButton(
                         onClick = { onNavigateToImportarTeqRuta(rendicionId) },
-                        cornerRadius = 14.dp,
-                        modifier = Modifier.height(44.dp)
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.AltRoute, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                        Icon(Icons.AutoMirrored.Filled.AltRoute, contentDescription = null, modifier = Modifier.size(16.dp), tint = LocalContentColor.current)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("TeqRuta", fontWeight = FontWeight.Bold, color = Color.White, style = MaterialTheme.typography.labelMedium)
+                        Text("TeqRuta", fontWeight = FontWeight.Bold, color = LocalContentColor.current, style = MaterialTheme.typography.labelMedium)
                     }
-                    GlassmorphicExtendedFab(
+                    TeqExtendedFab(
                         onClick = { onNavigateToNuevoGasto(rendicionId) },
                         text = "Registrar Gasto",
                         icon = Icons.Default.Add
@@ -348,10 +347,9 @@ fun DetalleRendicionScreen(
         },
         bottomBar = {
             if (isEditable && item.gastos.isNotEmpty()) {
-                NeumorphicCard(
+                TeqCard(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     cornerRadius = 20.dp,
-                    elevation = 6.dp
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -367,18 +365,17 @@ fun DetalleRendicionScreen(
                                 text = item.totalReembolsoTecnicoClp.formatClp(),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = TeqPrimary
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
-                        GlassmorphicButton(
+                        TeqButton(
                             onClick = {
                                 showConfirmSendDialog = true
                             },
-                            cornerRadius = 14.dp
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp), tint = LocalContentColor.current)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Enviar a Jefatura", fontWeight = FontWeight.Bold, color = Color.White)
+                            Text("Enviar a Jefatura", fontWeight = FontWeight.Bold, color = LocalContentColor.current)
                         }
                     }
                 }
@@ -392,12 +389,11 @@ fun DetalleRendicionScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Tarjeta de Resumen Financiero con Neumorphism (Relieve 3D)
+            // Resumen financiero
             item {
-                NeumorphicCard(
+                TeqCard(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 20.dp,
-                    elevation = 6.dp
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -408,7 +404,7 @@ fun DetalleRendicionScreen(
                             text = "Resumen de Rendición",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = TeqPrimary
+                            color = MaterialTheme.colorScheme.primary
                         )
                         EstadoRendicionBadge(estado = r.estado)
                     }
@@ -428,7 +424,7 @@ fun DetalleRendicionScreen(
                                 text = item.totalRendidoClp.formatClp(),
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = TeqPrimary
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                         Text(
@@ -474,10 +470,9 @@ fun DetalleRendicionScreen(
 
             // Acceso Rápido al Mapa de Tramos Recorridos
             item {
-                GlassmorphicCard(
+                TeqCard(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 16.dp,
-                    elevation = 4.dp,
                     onClick = { onNavigateToMapa(rendicionId) }
                 ) {
                     Row(
@@ -493,7 +488,7 @@ fun DetalleRendicionScreen(
                             Icon(
                                 Icons.Default.Map,
                                 contentDescription = null,
-                                tint = TeqPrimary,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(24.dp)
                             )
                         }
@@ -503,7 +498,7 @@ fun DetalleRendicionScreen(
                                 text = "Ver Tramo Recorrido en Mapa",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = TeqPrimary
+                                color = MaterialTheme.colorScheme.primary
                             )
                             Text(
                                 text = "Trazado GPS interactivo, peajes y centros hospitalarios",
@@ -536,43 +531,40 @@ fun DetalleRendicionScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    GlassmorphicButton(
+                    TeqButton(
                         onClick = { showAnalyticsDialog = true },
-                        modifier = Modifier.weight(1f).height(46.dp),
-                        cornerRadius = 14.dp
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     ) {
-                        Icon(Icons.Default.PieChart, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                        Icon(Icons.Default.PieChart, contentDescription = null, modifier = Modifier.size(16.dp), tint = LocalContentColor.current)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Gráficos", fontWeight = FontWeight.Bold, color = Color.White)
+                        Text("Gráficos", fontWeight = FontWeight.Bold, color = LocalContentColor.current)
                     }
 
-                    GlassmorphicButton(
+                    TeqButton(
                         onClick = { showTimelineDialog = true },
-                        modifier = Modifier.weight(1f).height(46.dp),
-                        cornerRadius = 14.dp
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     ) {
-                        Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                        Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(16.dp), tint = LocalContentColor.current)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Auditoría", fontWeight = FontWeight.Bold, color = Color.White)
+                        Text("Auditoría", fontWeight = FontWeight.Bold, color = LocalContentColor.current)
                     }
                 }
             }
 
             if (item.tieneObservaciones) {
                 item {
-                    NeumorphicCard(
-                        backgroundColor = Color(0xFFFFEDD5),
+                    TeqCard(
+                        backgroundColor = MaterialTheme.colorScheme.tertiaryContainer,
                         cornerRadius = 16.dp,
-                        elevation = 4.dp
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Warning, contentDescription = null, tint = TeqWarning)
+                            Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
                                 text = "Hay ${item.cantidadGastosObservados} gasto(s) devuelto(s) por el supervisor. Revise los comentarios para subsanarlos.",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF9A3412)
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
                             )
                         }
                     }
@@ -604,7 +596,7 @@ fun DetalleRendicionScreen(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         placeholder = { Text("Buscar en gastos (proveedor, folio, ítem)...") },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TeqPrimary) },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         trailingIcon = {
                             if (searchQuery.isNotBlank()) {
                                 IconButton(onClick = { searchQuery = "" }) {
@@ -617,123 +609,27 @@ fun DetalleRendicionScreen(
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = MaterialTheme.colorScheme.surface,
                             unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-                            focusedBorderColor = TeqPrimary,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
                             unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
                         ),
                         singleLine = true
                     )
                 }
 
-                // Chips de Categorías
                 item {
-                    val categoriasDisponibles = remember(item.gastos) {
-                        item.gastos.map { it.categoriaNombre }.distinct().sorted()
-                    }
-                    if (categoriasDisponibles.size > 1) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.FilterList,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Filtrar por categoría:",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    val categorias = remember(item.gastos) { item.gastos.map { it.categoriaNombre }.distinct().sorted() }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            SelectorBandeja(selectedCategoria ?: "Categoría", selectedCategoria != null,
+                                listOf(null) + categorias, { it ?: "Todas las categorías" }) { selectedCategoria = it }
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            item {
-                                FilterChip(
-                                    selected = selectedCategoria == null,
-                                    onClick = { selectedCategoria = null },
-                                    label = { Text("Todas", style = MaterialTheme.typography.labelSmall) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = TeqPrimary,
-                                        selectedLabelColor = Color.White,
-                                        containerColor = MaterialTheme.colorScheme.surface,
-                                        labelColor = MaterialTheme.colorScheme.onSurface
-                                    ),
-                                    shape = RoundedCornerShape(10.dp)
-                                )
-                            }
-                            items(categoriasDisponibles) { cat ->
-                                val isSelected = selectedCategoria == cat
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = { selectedCategoria = if (isSelected) null else cat },
-                                    label = { Text(cat, style = MaterialTheme.typography.labelSmall) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = TeqPrimary,
-                                        selectedLabelColor = Color.White,
-                                        containerColor = MaterialTheme.colorScheme.surface,
-                                        labelColor = MaterialTheme.colorScheme.onSurface
-                                    ),
-                                    border = FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
-                                        selected = isSelected,
-                                        borderColor = if (isSelected) TeqPrimary else MaterialTheme.colorScheme.outlineVariant
-                                    ),
-                                    shape = RoundedCornerShape(10.dp)
-                                )
-                            }
+                        item {
+                            SelectorBandeja(selectedFormaPago?.shortLabel ?: "Forma de pago", selectedFormaPago != null,
+                                listOf(null) + FormaPago.entries, { it?.shortLabel ?: "Todas las formas de pago" }) { selectedFormaPago = it }
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
-                    }
-
-                    // Fila de Ordenamiento
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Sort,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Ordenar por:",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        items(OrdenGasto.values()) { orden ->
-                            val isSelected = currentOrden == orden
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { currentOrden = orden },
-                                label = { Text(orden.label, style = MaterialTheme.typography.labelSmall) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = TeqPrimary,
-                                    selectedLabelColor = Color.White,
-                                    containerColor = MaterialTheme.colorScheme.surface,
-                                    labelColor = MaterialTheme.colorScheme.onSurface
-                                ),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = isSelected,
-                                    borderColor = if (isSelected) TeqPrimary else MaterialTheme.colorScheme.outlineVariant
-                                ),
-                                shape = RoundedCornerShape(10.dp)
-                            )
+                        item {
+                            SelectorBandeja(currentOrden.label, currentOrden != OrdenGasto.FECHA_DESC,
+                                OrdenGasto.entries, { it.label }) { currentOrden = it }
                         }
                     }
                 }
@@ -751,19 +647,20 @@ fun DetalleRendicionScreen(
                             Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null, tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(48.dp))
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = if (searchQuery.isNotBlank() || selectedCategoria != null) "No hay gastos que coincidan con los filtros aplicados." else "Aún no has registrado gastos en esta rendición.",
+                                text = if (hayFiltros) "Sin gastos para estos filtros" else "Aún no has registrado gastos en esta rendición.",
                                 color = MaterialTheme.colorScheme.outline
                             )
-                            if (searchQuery.isNotBlank() || selectedCategoria != null) {
+                            if (hayFiltros) {
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
                                     text = "Restablecer filtros",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = TeqPrimary,
+                                    color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.clickable {
                                         searchQuery = ""
                                         selectedCategoria = null
+                                        selectedFormaPago = null
                                     }
                                 )
                             }
@@ -771,8 +668,9 @@ fun DetalleRendicionScreen(
                     }
                 }
             } else {
-                items(filteredAndSortedGastos, key = { it.id }) { gasto ->
-                    NeumorphicGastoItemCard(
+                if (pagina.ultima > 0) item { NavegacionPagina(pagina) { indice = it } }
+                items(pagina.filas, key = { it.id }) { gasto ->
+                    GastoItemCard(
                         gasto = gasto,
                         isEditable = isEditable,
                         onEdit = { onNavigateToEditarGasto(rendicionId, gasto.id) },
@@ -790,7 +688,7 @@ fun DetalleRendicionScreen(
 }
 
 @Composable
-fun NeumorphicGastoItemCard(
+private fun GastoItemCard(
     gasto: GastoEntity,
     isEditable: Boolean,
     onEdit: () -> Unit,
@@ -806,10 +704,9 @@ fun NeumorphicGastoItemCard(
         else -> Icons.Default.MedicalServices
     }
 
-    NeumorphicCard(
+    TeqCard(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 16.dp,
-        elevation = 4.dp
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -819,11 +716,11 @@ fun NeumorphicGastoItemCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     shape = CircleShape,
-                    color = TeqPrimary.copy(alpha = 0.12f),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                     modifier = Modifier.size(38.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(categoryIcon, contentDescription = null, tint = TeqPrimary, modifier = Modifier.size(20.dp))
+                        Icon(categoryIcon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                     }
                 }
                 Spacer(modifier = Modifier.width(10.dp))
@@ -851,14 +748,14 @@ fun NeumorphicGastoItemCard(
             Column {
                 Text(gasto.nombreProveedor, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                 Text("RUT: ${gasto.rutProveedor}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
-                Text(gasto.formaPago.shortLabel, style = MaterialTheme.typography.labelSmall, color = TeqSecondary, fontWeight = FontWeight.SemiBold)
+                Text(gasto.formaPago.shortLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold)
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(
                     text = gasto.montoClp.formatClp(),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = TeqPrimary
+                    color = MaterialTheme.colorScheme.primary
                 )
                 if (gasto.moneda.name != "CLP") {
                     Text(
@@ -873,17 +770,17 @@ fun NeumorphicGastoItemCard(
         if (gasto.estadoGasto == EstadoGasto.OBSERVADO && !gasto.observacionSupervisor.isNullOrBlank()) {
             Spacer(modifier = Modifier.height(8.dp))
             Surface(
-                color = Color(0xFFFFEDD5),
+                color = MaterialTheme.colorScheme.tertiaryContainer,
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(modifier = Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Warning, contentDescription = null, tint = TeqWarning, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "Observación: ${gasto.observacionSupervisor}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF9A3412),
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -903,9 +800,9 @@ fun NeumorphicGastoItemCard(
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Visibility, contentDescription = null, tint = TeqPrimary, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Visibility, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Ver Comprobante", style = MaterialTheme.typography.labelMedium, color = TeqPrimary, fontWeight = FontWeight.Bold)
+                    Text("Ver Comprobante", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 }
             } else {
                 Text("Sin comprobante adjunto", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)

@@ -8,13 +8,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,8 +23,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Visibility
@@ -36,6 +36,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -60,8 +61,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.teqgastos.data.local.entity.RendicionConGastos
-import com.example.teqgastos.ui.components.GlassmorphicButton
 import com.example.teqgastos.ui.components.NielsenHelpDialog
+import com.example.teqgastos.ui.components.TeqButton
 import com.example.teqgastos.ui.components.formatClp
 import com.example.teqgastos.ui.theme.TeqPrimary
 import com.example.teqgastos.ui.theme.TeqSuccess
@@ -125,7 +126,7 @@ fun ExportarErpScreen(
                 },
                 actions = {
                     IconButton(onClick = { showHelpDialog = true }) {
-                        Icon(Icons.Default.HelpOutline, contentDescription = "Ayuda y Políticas", tint = TeqPrimary)
+                        Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = "Ayuda y Políticas", tint = MaterialTheme.colorScheme.primary)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -140,7 +141,8 @@ fun ExportarErpScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     // BOTÓN PRINCIPAL: Generar y Previsualizar Informe PDF
-                    GlassmorphicButton(
+                    TeqButton(
+                        enabled = !isGeneratingPdf,
                         onClick = {
                             if (rendiciones.isNotEmpty()) {
                                 generarInformePdf(rendiciones.first())
@@ -150,17 +152,16 @@ fun ExportarErpScreen(
                                 }
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
-                        cornerRadius = 14.dp
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                     ) {
                         if (isGeneratingPdf) {
-                            CircularProgressIndicator(color = Color.White, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            CircularProgressIndicator(color = LocalContentColor.current, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Generando Informe PDF Formal...", fontWeight = FontWeight.Bold, color = Color.White)
+                            Text("Generando PDF…", fontWeight = FontWeight.Bold, color = LocalContentColor.current)
                         } else {
-                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = Color.White)
+                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = LocalContentColor.current)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Generar Informe Formal PDF (TEQMED)", fontWeight = FontWeight.Bold, color = Color.White)
+                            Text("Generar informe PDF", fontWeight = FontWeight.Bold, color = LocalContentColor.current)
                         }
                     }
 
@@ -174,12 +175,12 @@ fun ExportarErpScreen(
                             }
                             context.startActivity(Intent.createChooser(sendIntent, "Exportar Archivo Contable TEQMED"))
                         },
-                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Icon(Icons.Default.Share, contentDescription = null, tint = TeqPrimary, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Share, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Exportar Archivo CSV para ERP", fontWeight = FontWeight.SemiBold, color = TeqPrimary)
+                        Text("Exportar CSV para ERP", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
@@ -205,7 +206,7 @@ fun ExportarErpScreen(
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = TeqSuccess, modifier = Modifier.size(22.dp))
+                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = "Informe PDF TEQMED Listo",
@@ -263,7 +264,7 @@ fun ExportarErpScreen(
                     text = "Rendiciones Aprobadas para Emisión",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = TeqPrimary
+                    color = MaterialTheme.colorScheme.primary
                 )
                 Text(
                     text = "Seleccione una rendición para emitir su informe oficial en PDF con firmas de jefatura.",
@@ -314,7 +315,7 @@ fun ExportarErpScreen(
                                     text = "Total: ${rItem.totalRendidoClp.formatClp()} (${rItem.gastos.size} comprobantes)",
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = TeqPrimary
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -327,9 +328,9 @@ fun ExportarErpScreen(
                                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                     modifier = Modifier.height(36.dp)
                                 ) {
-                                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp), tint = TeqPrimary)
+                                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("CSV", style = MaterialTheme.typography.labelSmall, color = TeqPrimary)
+                                    Text("CSV", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                 }
                                 Button(
                                     onClick = { generarInformePdf(rItem) },
@@ -354,7 +355,7 @@ fun ExportarErpScreen(
                     text = "Estructura de Carga Contable (ERP)",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = TeqPrimary
+                    color = MaterialTheme.colorScheme.primary
                 )
                 Text(
                     text = "Formato CSV delimitado por ';' para carga en sistemas ERP contables.",

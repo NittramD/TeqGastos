@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import com.example.teqgastos.data.local.entity.CategoriaGastoEntity
 import com.example.teqgastos.data.local.entity.CentroCostoEntity
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +26,31 @@ interface CatalogDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCentrosCosto(centros: List<CentroCostoEntity>)
 
+    @Query("DELETE FROM categorias_gasto")
+    suspend fun clearCategorias()
+
+    @Query("DELETE FROM centros_costo")
+    suspend fun clearCentrosCosto()
+
+    @Transaction
+    suspend fun replaceCategorias(categorias: List<CategoriaGastoEntity>) {
+        clearCategorias()
+        if (categorias.isNotEmpty()) {
+            insertCategorias(categorias)
+        }
+    }
+
+    @Transaction
+    suspend fun replaceCentrosCosto(centros: List<CentroCostoEntity>) {
+        clearCentrosCosto()
+        if (centros.isNotEmpty()) {
+            insertCentrosCosto(centros)
+        }
+    }
+
     @Query("SELECT COUNT(*) FROM categorias_gasto")
     suspend fun countCategorias(): Int
+
+    @Query("SELECT COUNT(*) FROM centros_costo")
+    suspend fun countCentrosCosto(): Int
 }

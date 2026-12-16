@@ -16,6 +16,9 @@ interface GastoDao {
     @Query("SELECT * FROM gastos WHERE rendicionId = :rendicionId AND syncStatus != 'PENDING_DELETE' ORDER BY createdAt DESC")
     fun getGastosByRendicionFlow(rendicionId: Long): Flow<List<GastoEntity>>
 
+    @Query("SELECT * FROM gastos ORDER BY createdAt DESC")
+    suspend fun getAllGastos(): List<GastoEntity>
+
     @Query("SELECT * FROM gastos WHERE id = :id")
     suspend fun getGastoById(id: Long): GastoEntity?
 
@@ -48,7 +51,7 @@ interface GastoDao {
     @Query("SELECT * FROM gastos WHERE syncStatus = :status ORDER BY lastModified ASC")
     suspend fun getGastosBySyncStatus(status: SyncStatus): List<GastoEntity>
 
-    @Query("SELECT * FROM gastos WHERE syncStatus IN ('PENDING_INSERT', 'PENDING_UPDATE', 'PENDING_DELETE') ORDER BY lastModified ASC")
+    @Query("SELECT * FROM gastos WHERE syncStatus != 'SYNCED' ORDER BY lastModified ASC")
     suspend fun getGastosPendientes(): List<GastoEntity>
 
     @Query("UPDATE gastos SET syncStatus = :syncStatus, lastModified = :lastModified, isSynced = :isSynced WHERE id = :id")

@@ -6,6 +6,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
@@ -14,6 +18,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.example.teqgastos.TeqGastosApp
+import com.example.teqgastos.model.TeqRutaFleetCatalog
 import com.example.teqgastos.model.UserRole
 import com.example.teqgastos.ui.screens.auth.LoginScreen
 import com.example.teqgastos.ui.screens.common.ConfiguracionesScreen
@@ -28,6 +33,7 @@ import com.example.teqgastos.ui.screens.tecnico.ImportarTeqRutaScreen
 import com.example.teqgastos.ui.screens.tecnico.MapaRutaScreen
 import com.example.teqgastos.ui.screens.tecnico.NuevaRendicionScreen
 import com.example.teqgastos.ui.screens.tecnico.RegistroGastoScreen
+import com.example.teqgastos.ui.screens.tecnico.TRAMOS_CATALOGO_TEQRUTA
 import com.example.teqgastos.ui.screens.tecnico.TecnicoHomeScreen
 import com.example.teqgastos.ui.viewmodel.AuthViewModel
 import com.example.teqgastos.ui.viewmodel.FinanzasViewModel
@@ -245,9 +251,17 @@ fun AppNavHost(
         ) { backStackEntry ->
             val rendicionId = backStackEntry.arguments?.getLong("rendicionId") ?: 0L
             val tramoId = backStackEntry.arguments?.getString("tramoId")
+            var conductoresRemotos by remember { mutableStateOf(TeqRutaFleetCatalog.CONDUCTORES) }
+            var tramosRemotos by remember { mutableStateOf(TRAMOS_CATALOGO_TEQRUTA) }
+            LaunchedEffect(Unit) {
+                conductoresRemotos = app.repository.obtenerConductoresFlota(TeqRutaFleetCatalog.CONDUCTORES)
+                tramosRemotos = app.repository.obtenerTramosTeqRuta(TRAMOS_CATALOGO_TEQRUTA)
+            }
             MapaRutaScreen(
                 rendicionId = rendicionId,
                 initialTramoId = tramoId,
+                conductores = conductoresRemotos,
+                tramos = tramosRemotos,
                 onNavigateBack = { navController.popBackStack() }
             )
         }

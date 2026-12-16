@@ -4,6 +4,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.view.ViewGroup
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -93,8 +96,9 @@ fun TeqRutaMapViewer(
 ) {
     val context = LocalContext.current
     var internalOfflineToggle by remember { mutableStateOf(isOfflineForced) }
+    var webMapLoadFailed by remember(selectedTramoId, tileStyle) { mutableStateOf(false) }
     val effectiveStyle = if (showControlsOverlay && internalOfflineToggle) MapTileStyle.OFFLINE_VECTOR else tileStyle
-    val isCanvasMode = effectiveStyle == MapTileStyle.OFFLINE_VECTOR
+    val isCanvasMode = effectiveStyle == MapTileStyle.OFFLINE_VECTOR || webMapLoadFailed
 
     val activeTrasladoIndex = remember(traslados, selectedTramoId) {
         val found = traslados.indexOfFirst { it.id == selectedTramoId }
@@ -118,6 +122,7 @@ fun TeqRutaMapViewer(
                     tileStyle = effectiveStyle,
                     followDriver = followDriver,
                     fitBoundsTrigger = fitBoundsTrigger,
+                    onWebMapUnavailable = { webMapLoadFailed = true },
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
@@ -295,6 +300,7 @@ private fun LeafletWebViewMap(
     tileStyle: MapTileStyle,
     followDriver: Boolean,
     fitBoundsTrigger: Int,
+    onWebMapUnavailable: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -308,18 +314,26 @@ private fun LeafletWebViewMap(
 
     val checkpointsJson = remember(traslado) {
         traslado.puntosRuta.joinToString(prefix = "[", postfix = "]") { pt ->
-            val label = (pt.etiqueta ?: "Punto de Control").replace("'", "\\'")
+            val label = (pt.etiqueta ?: "Punto de Control")
+                .replace("\\", "\\\\")
+                .replace("'", "\\'")
             "{lat:${pt.lat}, lng:${pt.lng}, label:'$label'}"
         }
     }
 
     val initialLat = telemetry?.lat ?: traslado.origenLat
     val initialLng = telemetry?.lng ?: traslado.origenLng
-    val driverLabel = (conductor?.let { "${it.nombre} · ${it.patente}" } ?: "Móvil TEQMED").replace("'", "\\'")
+    val initialProgress = telemetry?.progress ?: 0f
+    val initialHeading = telemetry?.headingDegrees ?: 0.0
+    val driverLabel = (conductor?.let { "${it.nombre} · ${it.patente}" } ?: "Móvil TEQMED")
+        .replace("\\", "\\\\")
+        .replace("'", "\\'")
+    val loadKey = "${traslado.id}|$driverLabel"
 
-    val htmlContent = remember(traslado.id, driverLabel) {
-        val origenSafe = traslado.origenNombre.replace("'", "\\'")
-        val destinoSafe = traslado.destinoNombre.replace("'", "\\'")
+    val htmlContent = remember(loadKey) {
+        val origenSafe = traslado.origenNombre.replace("\\", "\\\\").replace("'", "\\'")
+        val destinoSafe = traslado.destinoNombre.replace("\\", "\\\\").replace("'", "\\'")
+        val initialStyleKey = if (tileStyle == MapTileStyle.OFFLINE_VECTOR) MapTileStyle.VOYAGER.jsKey else tileStyle.jsKey
         """
         <!DOCTYPE html>
         <html>
@@ -329,11 +343,23 @@ private fun LeafletWebViewMap(
             <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
             <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
             <style>
-                html, body, #map {
+                html, body {
                     width: 100%;
                     height: 100%;
                     margin: 0;
                     padding: 0;
+                    overflow: hidden;
+                    background-color: #0B1324;
+                }
+                #map {
+                    position: fixed;
+                    top: 0;
+                    right: 0;
+                    bottom: 0;
+                    left: 0;
+                    width: 100vw;
+                    height: 100vh;
+                    height: 100dvh;
                     background-color: #0B1324;
                 }
                 .leaflet-popup-content-wrapper {
@@ -383,126 +409,198 @@ private fun LeafletWebViewMap(
         <body>
             <div id="map"></div>
             <script>
-                var map = L.map('map', { zoomControl: false }).setView([$initialLat, $initialLng], 9);
-
-                var layers = {
-                    voyager: L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 19 }),
-                    dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom: 19 }),
-                    satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 })
-                };
-                var activeLayerKey = '${tileStyle.jsKey}';
-                var activeLayer = layers[activeLayerKey] || layers.voyager;
-                activeLayer.addTo(map);
-
-                window.setMapStyle = function(key) {
-                    if (!layers[key] || key === activeLayerKey) return;
-                    map.removeLayer(activeLayer);
-                    activeLayerKey = key;
-                    activeLayer = layers[key];
-                    activeLayer.addTo(map);
-                };
-
-                var routePoints = $polylineJson;
-
-                // Halo y polilínea base (ruta pendiente)
-                L.polyline(routePoints, {
-                    color: '#00E5FF',
-                    weight: 9,
-                    opacity: 0.25
-                }).addTo(map);
-
-                var routeLine = L.polyline(routePoints, {
-                    color: '#0061A4',
-                    weight: 4.5,
-                    opacity: 0.85,
-                    dashArray: '8, 6',
-                    lineJoin: 'round'
-                }).addTo(map);
-
-                // Línea de progreso recorrido (verde esmeralda/cian)
-                var completedLine = L.polyline([routePoints[0], [$initialLat, $initialLng]], {
-                    color: '#00E676',
-                    weight: 5.5,
-                    opacity: 0.95,
-                    lineJoin: 'round'
-                }).addTo(map);
-
-                // Puntos intermedios / Peajes TAG
-                var checkpoints = $checkpointsJson;
-                checkpoints.forEach(function(cp) {
-                    var cpIcon = L.divIcon({
-                        html: '<div style="background:#F59E0B;width:14px;height:14px;border-radius:50%;border:2.5px solid #FFFFFF;box-shadow:0 2px 6px rgba(0,0,0,0.45);"></div>',
-                        className: 'cp-pin',
-                        iconSize: [14, 14],
-                        iconAnchor: [7, 7]
-                    });
-                    L.marker([cp.lat, cp.lng], { icon: cpIcon })
-                        .addTo(map)
-                        .bindPopup('<b>Punto de Control / Peaje</b><br>' + cp.label);
-                });
-
-                // Marcador de Origen
-                var startIcon = L.divIcon({
-                    html: '<div style="background:#16A34A;width:18px;height:18px;border-radius:50%;border:3px solid #FFFFFF;box-shadow:0 0 10px rgba(22,163,74,0.7);"></div>',
-                    className: 'start-pin',
-                    iconSize: [18, 18],
-                    iconAnchor: [9, 9]
-                });
-                L.marker([${traslado.origenLat}, ${traslado.origenLng}], { icon: startIcon })
-                    .addTo(map)
-                    .bindPopup('<b>Origen:</b> $origenSafe<br><span class="badge-hospital">Base TEQMED</span>');
-
-                // Marcador de Destino Hospitalario
-                var endIcon = L.divIcon({
-                    html: '<div style="background:#DC2626;width:24px;height:24px;border-radius:50%;border:3px solid #FFFFFF;box-shadow:0 0 14px rgba(220,38,38,0.85);display:flex;align-items:center;justify-content:center;color:white;font-weight:bold;font-size:14px;">+</div>',
-                    className: 'end-pin',
-                    iconSize: [24, 24],
-                    iconAnchor: [12, 12]
-                });
-                L.marker([${traslado.destinoLat}, ${traslado.destinoLng}], { icon: endIcon })
-                    .addTo(map)
-                    .bindPopup('<b>Destino Hospitalario:</b> $destinoSafe<br>Distancia: ${traslado.kilometros} km');
-
-                // Marcador Móvil del Conductor con Pulso en Tiempo Real
-                var driverIcon = L.divIcon({
-                    html: '<div class="driver-pulse"><div class="driver-core" id="driver-arrow">▲</div></div>',
-                    className: 'driver-marker',
-                    iconSize: [34, 34],
-                    iconAnchor: [17, 17]
-                });
-                var driverMarker = L.marker([$initialLat, $initialLng], { icon: driverIcon, zIndexOffset: 1000 })
-                    .addTo(map)
-                    .bindPopup('<b>$driverLabel</b><br>Seguimiento GPS Activo');
-
-                window.updateDriverPosition = function(lat, lng, heading, speed, follow) {
-                    driverMarker.setLatLng([lat, lng]);
-                    var arrow = document.getElementById('driver-arrow');
-                    if (arrow) {
-                        arrow.style.transform = 'rotate(' + heading + 'deg)';
+                (function() {
+                    if (typeof L === 'undefined') {
+                        window.__teqMapFailed = true;
+                        return;
                     }
-                    // Actualizar estela recorrida
-                    var trail = [routePoints[0]];
-                    for (var i = 1; i < routePoints.length - 1; i++) {
-                        var pt = routePoints[i];
-                        var distStartToPt = Math.hypot(pt[0] - routePoints[0][0], pt[1] - routePoints[0][1]);
-                        var distStartToCar = Math.hypot(lat - routePoints[0][0], lng - routePoints[0][1]);
-                        if (distStartToPt < distStartToCar) {
-                            trail.push(pt);
+
+                    var routePoints = $polylineJson;
+                    var segLengths = [];
+                    var totalRouteLen = 0;
+                    for (var s = 0; s < routePoints.length - 1; s++) {
+                        var len = Math.hypot(
+                            routePoints[s + 1][0] - routePoints[s][0],
+                            routePoints[s + 1][1] - routePoints[s][1]
+                        );
+                        segLengths.push(len);
+                        totalRouteLen += len;
+                    }
+
+                    function buildCompletedTrail(lat, lng, progress) {
+                        var trail = [routePoints[0]];
+                        var clamped = Math.max(0, Math.min(1, progress || 0));
+                        var targetDist = clamped * totalRouteLen;
+                        var acc = 0;
+                        for (var i = 0; i < segLengths.length; i++) {
+                            if (acc + segLengths[i] < targetDist && i + 1 < routePoints.length - 1) {
+                                trail.push(routePoints[i + 1]);
+                                acc += segLengths[i];
+                            } else {
+                                break;
+                            }
+                        }
+                        trail.push([lat, lng]);
+                        return trail;
+                    }
+
+                    var map = L.map('map', { zoomControl: false, attributionControl: true })
+                        .setView([$initialLat, $initialLng], 9);
+                    map.attributionControl.setPrefix(false);
+
+                    var layers = {
+                        voyager: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                            maxZoom: 19,
+                            attribution: '&copy; OpenStreetMap'
+                        }),
+                        dark: L.layerGroup([
+                            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+                                maxZoom: 16,
+                                attribution: '&copy; Esri'
+                            }),
+                            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
+                                maxZoom: 16
+                            })
+                        ]),
+                        satellite: L.layerGroup([
+                            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                                maxZoom: 18,
+                                attribution: '&copy; Esri'
+                            }),
+                            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+                                maxZoom: 18
+                            })
+                        ])
+                    };
+                    var activeLayerKey = '$initialStyleKey';
+                    var activeLayer = layers[activeLayerKey] || layers.voyager;
+                    activeLayer.addTo(map);
+
+                    window.setMapStyle = function(key) {
+                        if (!layers[key] || key === activeLayerKey) return;
+                        map.removeLayer(activeLayer);
+                        activeLayerKey = key;
+                        activeLayer = layers[key];
+                        activeLayer.addTo(map);
+                    };
+
+                    // Halo y polilínea base (ruta pendiente)
+                    L.polyline(routePoints, {
+                        color: '#00E5FF',
+                        weight: 9,
+                        opacity: 0.25
+                    }).addTo(map);
+
+                    var routeLine = L.polyline(routePoints, {
+                        color: '#0061A4',
+                        weight: 4.5,
+                        opacity: 0.85,
+                        dashArray: '8, 6',
+                        lineJoin: 'round'
+                    }).addTo(map);
+
+                    // Línea de progreso recorrido (verde esmeralda/cian)
+                    var completedLine = L.polyline(buildCompletedTrail($initialLat, $initialLng, $initialProgress), {
+                        color: '#00E676',
+                        weight: 5.5,
+                        opacity: 0.95,
+                        lineJoin: 'round'
+                    }).addTo(map);
+
+                    // Puntos intermedios / Peajes TAG
+                    var checkpoints = $checkpointsJson;
+                    checkpoints.forEach(function(cp) {
+                        var cpIcon = L.divIcon({
+                            html: '<div style="background:#F59E0B;width:14px;height:14px;border-radius:50%;border:2.5px solid #FFFFFF;box-shadow:0 2px 6px rgba(0,0,0,0.45);"></div>',
+                            className: 'cp-pin',
+                            iconSize: [14, 14],
+                            iconAnchor: [7, 7]
+                        });
+                        L.marker([cp.lat, cp.lng], { icon: cpIcon })
+                            .addTo(map)
+                            .bindPopup('<b>Punto de Control / Peaje</b><br>' + cp.label);
+                    });
+
+                    // Marcador de Origen
+                    var startIcon = L.divIcon({
+                        html: '<div style="background:#16A34A;width:18px;height:18px;border-radius:50%;border:3px solid #FFFFFF;box-shadow:0 0 10px rgba(22,163,74,0.7);"></div>',
+                        className: 'start-pin',
+                        iconSize: [18, 18],
+                        iconAnchor: [9, 9]
+                    });
+                    L.marker([${traslado.origenLat}, ${traslado.origenLng}], { icon: startIcon })
+                        .addTo(map)
+                        .bindPopup('<b>Origen:</b> $origenSafe<br><span class="badge-hospital">Base TEQMED</span>');
+
+                    // Marcador de Destino Hospitalario
+                    var endIcon = L.divIcon({
+                        html: '<div style="background:#DC2626;width:24px;height:24px;border-radius:50%;border:3px solid #FFFFFF;box-shadow:0 0 14px rgba(220,38,38,0.85);display:flex;align-items:center;justify-content:center;color:white;font-weight:bold;font-size:14px;">+</div>',
+                        className: 'end-pin',
+                        iconSize: [24, 24],
+                        iconAnchor: [12, 12]
+                    });
+                    L.marker([${traslado.destinoLat}, ${traslado.destinoLng}], { icon: endIcon })
+                        .addTo(map)
+                        .bindPopup('<b>Destino Hospitalario:</b> $destinoSafe<br>Distancia: ${traslado.kilometros} km');
+
+                    // Marcador Móvil del Conductor con Pulso en Tiempo Real
+                    var driverIcon = L.divIcon({
+                        html: '<div class="driver-pulse"><div class="driver-core"><svg id="driver-arrow" viewBox="0 0 24 24" width="13" height="13" style="display:block;transform:rotate(${initialHeading}deg)"><path d="M12 2L19 20L12 16.5L5 20Z" fill="#FFFFFF"/></svg></div></div>',
+                        className: 'driver-marker',
+                        iconSize: [34, 34],
+                        iconAnchor: [17, 17]
+                    });
+                    var driverMarker = L.marker([$initialLat, $initialLng], { icon: driverIcon, zIndexOffset: 1000 })
+                        .addTo(map)
+                        .bindPopup('<b>$driverLabel</b><br>Seguimiento GPS Activo');
+
+                    window.updateDriverPosition = function(lat, lng, heading, speed, follow, progress) {
+                        driverMarker.setLatLng([lat, lng]);
+                        var arrow = document.getElementById('driver-arrow');
+                        if (arrow) {
+                            arrow.style.transform = 'rotate(' + heading + 'deg)';
+                        }
+                        completedLine.setLatLngs(buildCompletedTrail(lat, lng, progress));
+
+                        if (follow) {
+                            map.panTo([lat, lng], { animate: true, duration: 0.45 });
+                        }
+                    };
+
+                    var hasInitialFit = false;
+                    window.fitFullRoute = function() {
+                        map.invalidateSize(true);
+                        var sz = map.getSize();
+                        if (sz.x > 0 && sz.y > 0) {
+                            map.fitBounds(routeLine.getBounds(), { padding: [48, 48] });
+                            hasInitialFit = true;
+                        }
+                    };
+
+                    function ensureSizedAndFit() {
+                        map.invalidateSize(true);
+                        var sz = map.getSize();
+                        if (sz.x > 0 && sz.y > 0 && !hasInitialFit) {
+                            map.fitBounds(routeLine.getBounds(), { padding: [48, 48] });
+                            hasInitialFit = true;
                         }
                     }
-                    trail.push([lat, lng]);
-                    completedLine.setLatLngs(trail);
 
-                    if (follow) {
-                        map.panTo([lat, lng], { animate: true, duration: 0.45 });
+                    window.addEventListener('resize', function() {
+                        map.invalidateSize(true);
+                        if (!hasInitialFit) ensureSizedAndFit();
+                    });
+                    if (typeof ResizeObserver !== 'undefined') {
+                        new ResizeObserver(function() {
+                            map.invalidateSize(true);
+                            if (!hasInitialFit) ensureSizedAndFit();
+                        }).observe(document.getElementById('map'));
                     }
-                };
 
-                window.fitFullRoute = function() {
-                    map.fitBounds(routeLine.getBounds(), { padding: [55, 55] });
-                };
-
-                map.fitBounds(routeLine.getBounds(), { padding: [55, 55] });
+                    requestAnimationFrame(ensureSizedAndFit);
+                    setTimeout(ensureSizedAndFit, 180);
+                    window.__teqMapReady = true;
+                })();
             </script>
         </body>
         </html>
@@ -513,7 +611,7 @@ private fun LeafletWebViewMap(
     LaunchedEffect(telemetry, followDriver, isPageReady) {
         if (isPageReady && telemetry != null) {
             webViewRef?.evaluateJavascript(
-                "window.updateDriverPosition(${telemetry.lat}, ${telemetry.lng}, ${telemetry.headingDegrees}, ${telemetry.velocidadActualKmh}, $followDriver);",
+                "if (typeof window.updateDriverPosition === 'function') { window.updateDriverPosition(${telemetry.lat}, ${telemetry.lng}, ${telemetry.headingDegrees}, ${telemetry.velocidadActualKmh}, $followDriver, ${telemetry.progress}); }",
                 null
             )
         }
@@ -522,44 +620,92 @@ private fun LeafletWebViewMap(
     // Cambiar capa de mapa (Voyager / Nocturno / Satelital) vía JS
     LaunchedEffect(tileStyle, isPageReady) {
         if (isPageReady && tileStyle != MapTileStyle.OFFLINE_VECTOR) {
-            webViewRef?.evaluateJavascript("window.setMapStyle('${tileStyle.jsKey}');", null)
+            webViewRef?.evaluateJavascript(
+                "if (typeof window.setMapStyle === 'function') { window.setMapStyle('${tileStyle.jsKey}'); }",
+                null
+            )
         }
     }
 
     // Re-encuadrar toda la ruta cuando el usuario presiona "Ver Ruta"
     LaunchedEffect(fitBoundsTrigger, isPageReady) {
         if (isPageReady && fitBoundsTrigger > 0) {
-            webViewRef?.evaluateJavascript("window.fitFullRoute();", null)
+            webViewRef?.evaluateJavascript(
+                "if (typeof window.fitFullRoute === 'function') { window.fitFullRoute(); }",
+                null
+            )
         }
     }
 
     AndroidView(
         factory = { ctx ->
             WebView(ctx).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                setBackgroundColor(android.graphics.Color.parseColor("#0B1324"))
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
                     cacheMode = WebSettings.LOAD_DEFAULT
-                    useWideViewPort = true
-                    loadWithOverviewMode = true
+                    useWideViewPort = false
+                    loadWithOverviewMode = false
+                    builtInZoomControls = false
+                    displayZoomControls = false
+                    userAgentString = "$userAgentString TeqGastos/1.0"
                 }
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
-                        isPageReady = true
+                        view?.evaluateJavascript("Boolean(window.__teqMapReady)") { result ->
+                            if (result == "true") {
+                                isPageReady = true
+                            } else {
+                                onWebMapUnavailable()
+                            }
+                        }
+                    }
+
+                    override fun onReceivedError(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                        error: WebResourceError?
+                    ) {
+                        super.onReceivedError(view, request, error)
+                        val reqUrl = request?.url?.toString().orEmpty()
+                        if (request?.isForMainFrame == true || reqUrl.contains("leaflet.js")) {
+                            onWebMapUnavailable()
+                        }
                     }
                 }
+                tag = loadKey
                 webViewRef = this
-                loadDataWithBaseURL("https://cartocdn.com", htmlContent, "text/html", "UTF-8", null)
+                loadDataWithBaseURL("https://teqgastos.teqmed.cl", htmlContent, "text/html", "UTF-8", null)
             }
         },
         update = { webView ->
-            val lastLoaded = webView.tag as? String
-            if (lastLoaded != traslado.id + driverLabel) {
-                isPageReady = false
-                webView.tag = traslado.id + driverLabel
-                webView.loadDataWithBaseURL("https://cartocdn.com", htmlContent, "text/html", "UTF-8", null)
+            if (webView.layoutParams == null ||
+                webView.layoutParams.width != ViewGroup.LayoutParams.MATCH_PARENT ||
+                webView.layoutParams.height != ViewGroup.LayoutParams.MATCH_PARENT
+            ) {
+                webView.layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
             }
+            val lastLoaded = webView.tag as? String
+            if (lastLoaded != loadKey) {
+                isPageReady = false
+                webView.tag = loadKey
+                webView.loadDataWithBaseURL("https://teqgastos.teqmed.cl", htmlContent, "text/html", "UTF-8", null)
+            }
+        },
+        onRelease = { webView ->
+            webViewRef = null
+            isPageReady = false
+            webView.stopLoading()
+            webView.destroy()
         },
         modifier = modifier
     )
@@ -672,13 +818,25 @@ private fun TeqRutaOfflineVectorMap(
                 offsets.first()
             }
 
-            if (telemetry != null && telemetry.progress > 0.01f) {
+            if (telemetry != null && telemetry.progress > 0.01f && offsets.size >= 2) {
+                val segLengths = DoubleArray(allCoords.size - 1) { i ->
+                    kotlin.math.hypot(
+                        allCoords[i + 1].lat - allCoords[i].lat,
+                        allCoords[i + 1].lng - allCoords[i].lng
+                    )
+                }
+                val totalLen = segLengths.sum()
+                val targetDist = telemetry.progress.toDouble().coerceIn(0.0, 1.0) * totalLen
+                var acc = 0.0
                 val completedPath = Path().apply {
                     moveTo(offsets.first().x, offsets.first().y)
-                    val totalSegs = (offsets.size - 1).coerceAtLeast(1)
-                    val passedIdx = (telemetry.progress * totalSegs).toInt().coerceIn(0, totalSegs - 1)
-                    for (i in 1..passedIdx) {
-                        lineTo(offsets[i].x, offsets[i].y)
+                    for (i in segLengths.indices) {
+                        if (acc + segLengths[i] < targetDist && i + 1 < offsets.lastIndex) {
+                            lineTo(offsets[i + 1].x, offsets[i + 1].y)
+                            acc += segLengths[i]
+                        } else {
+                            break
+                        }
                     }
                     lineTo(driverPt.x, driverPt.y)
                 }
@@ -738,11 +896,21 @@ private fun TeqRutaOfflineVectorMap(
             }
 
             drawContext.canvas.nativeCanvas.apply {
-                drawText("● ${traslado.origenNombre}", (startPt.x + 18f).coerceAtMost(width - 280f), startPt.y + 8f, textPaint)
-                drawText("✚ ${traslado.destinoNombre.substringBefore("(").trim()}", (endPt.x + 20f).coerceAtMost(width - 280f), endPt.y + 8f, textPaint)
+                fun clampedX(preferredX: Float, text: String, paint: android.graphics.Paint): Float {
+                    val tw = paint.measureText(text)
+                    val maxX = (width - tw - 12f).coerceAtLeast(8f)
+                    return preferredX.coerceIn(8f, maxX)
+                }
+
+                val originLabel = "● ${traslado.origenNombre}"
+                val destLabel = "✚ ${traslado.destinoNombre.substringBefore("(").trim()}"
                 val badge = conductor?.let { "${it.patente} · ${telemetry?.velocidadActualKmh ?: 0} km/h" } ?: "${traslado.kilometros} km"
-                drawText(badge, (driverPt.x + 18f).coerceAtMost(width - 220f), driverPt.y - 16f, driverPaint)
-                drawText("${traslado.kilometros} km · ${traslado.tiempoEstimado}", (endPt.x + 20f).coerceAtMost(width - 280f), endPt.y + 38f, subTextPaint)
+                val subLabel = "${traslado.kilometros} km · ${traslado.tiempoEstimado}"
+
+                drawText(originLabel, clampedX(startPt.x + 18f, originLabel, textPaint), startPt.y + 8f, textPaint)
+                drawText(destLabel, clampedX(endPt.x + 20f, destLabel, textPaint), endPt.y + 8f, textPaint)
+                drawText(badge, clampedX(driverPt.x + 18f, badge, driverPaint), (driverPt.y - 16f).coerceAtLeast(32f), driverPaint)
+                drawText(subLabel, clampedX(endPt.x + 20f, subLabel, subTextPaint), endPt.y + 38f, subTextPaint)
             }
         }
     }

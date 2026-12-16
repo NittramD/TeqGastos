@@ -24,12 +24,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -38,13 +40,11 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FitScreen
-import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -63,7 +63,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -97,19 +97,17 @@ import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
-import com.example.teqgastos.model.FormaPago
 import com.example.teqgastos.model.TipoMoneda
-import com.example.teqgastos.ui.components.GlassmorphicButton
 import com.example.teqgastos.ui.components.NielsenHelpDialog
 import com.example.teqgastos.ui.components.RutValidator
+import com.example.teqgastos.ui.components.rutEditable
+import com.example.teqgastos.ui.components.RutVisualTransformation
+import com.example.teqgastos.ui.components.TeqButton
 import com.example.teqgastos.ui.components.TeqConfirmationDialog
 import com.example.teqgastos.ui.components.TeqIvaCalculatorRow
 import com.example.teqgastos.ui.components.TeqQuickExpenseTemplates
 import com.example.teqgastos.ui.components.formatClp
-import com.example.teqgastos.ui.theme.NeuBackground
 import com.example.teqgastos.ui.theme.TeqPrimary
-import com.example.teqgastos.ui.theme.TeqSuccess
-import com.example.teqgastos.ui.theme.TeqWarning
 import com.example.teqgastos.ui.viewmodel.GastoFormViewModel
 import com.example.teqgastos.util.ImageCompressor
 import com.example.teqgastos.util.camera.ReceiptOcrScanner
@@ -125,6 +123,9 @@ fun RegistroGastoScreen(
 ) {
     val state by viewModel.formState.collectAsState()
     val categorias by viewModel.categorias.collectAsState()
+    val isLoadingCategorias by viewModel.isLoadingCategorias.collectAsState()
+    val monedasDisponibles by viewModel.monedasDisponibles.collectAsState()
+    val formasPagoDisponibles by viewModel.formasPagoDisponibles.collectAsState()
     val indicadores by viewModel.indicadores.collectAsState()
 
     val context = LocalContext.current
@@ -348,7 +349,7 @@ fun RegistroGastoScreen(
     }
 
     Scaffold(
-        containerColor = NeuBackground,
+        containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
@@ -365,10 +366,10 @@ fun RegistroGastoScreen(
                 },
                 actions = {
                     IconButton(onClick = { showHelpDialog = true }) {
-                        Icon(Icons.Default.HelpOutline, contentDescription = "Ayuda y Políticas", tint = TeqPrimary)
+                        Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = "Ayuda y Políticas", tint = MaterialTheme.colorScheme.primary)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = NeuBackground)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
             )
         }
     ) { padding ->
@@ -404,16 +405,16 @@ fun RegistroGastoScreen(
                         text = "Comprobante de Respaldo *",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = TeqPrimary
+                        color = MaterialTheme.colorScheme.primary
                     )
                     if (state.fotoComprobanteUri != null) {
                         Surface(
-                            color = TeqSuccess.copy(alpha = 0.15f),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text(
                                 text = "Comprobante adjunto",
-                                color = TeqSuccess,
+                                color = MaterialTheme.colorScheme.primary,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -435,13 +436,13 @@ fun RegistroGastoScreen(
                                 verticalArrangement = Arrangement.Center,
                                 modifier = Modifier.padding(16.dp)
                             ) {
-                                CircularProgressIndicator(color = TeqPrimary, modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
+                                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
                                     text = if (isScanningOcr) "Analizando boleta con Inteligencia Artificial ML Kit..." else "Optimizando y comprimiendo imagen ligera...",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = TeqPrimary
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
                                     text = if (isScanningOcr) "Extrayendo RUT, Total CLP, Proveedor y Folio" else "Ajustando resolución para eficiencia en terreno",
@@ -487,7 +488,7 @@ fun RegistroGastoScreen(
                                     Text(
                                         text = "Escanear Boleta con IA (OCR)",
                                         fontWeight = FontWeight.Bold,
-                                        color = TeqPrimary,
+                                        color = MaterialTheme.colorScheme.primary,
                                         style = MaterialTheme.typography.titleSmall
                                     )
                                     Text(
@@ -499,7 +500,7 @@ fun RegistroGastoScreen(
                             }
                         }
 
-                        // Recursos Nativos Secundarios: Cámara Simple y Galería
+                        // Recursos Nativos Secundarios: Cámara y Galería
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -516,9 +517,9 @@ fun RegistroGastoScreen(
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
-                                Icon(Icons.Default.AddAPhoto, contentDescription = null, modifier = Modifier.size(16.dp), tint = TeqPrimary)
+                                Icon(Icons.Default.AddAPhoto, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Cámara Simple", style = MaterialTheme.typography.bodySmall, color = TeqPrimary)
+                                Text("Cámara Simple", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                             }
 
                             OutlinedButton(
@@ -530,9 +531,9 @@ fun RegistroGastoScreen(
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
-                                Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp), tint = TeqPrimary)
+                                Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Galería Fotos", style = MaterialTheme.typography.bodySmall, color = TeqPrimary)
+                                Text("Galería", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                             }
                         }
                     }
@@ -565,7 +566,7 @@ fun RegistroGastoScreen(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = TeqSuccess, modifier = Modifier.size(12.dp))
+                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(12.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text("JPEG Optimizado (80% · Ligero)", color = Color.White, style = MaterialTheme.typography.labelSmall)
                                 }
@@ -830,13 +831,13 @@ fun RegistroGastoScreen(
                         enabled = !isLocatingGps
                     ) {
                         if (isLocatingGps) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = TeqPrimary)
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Capturando señal GPS en terreno...", style = MaterialTheme.typography.labelMedium)
                         } else {
-                            Icon(Icons.Default.MyLocation, contentDescription = null, tint = TeqPrimary, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.MyLocation, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Adjuntar Ubicación GPS (Combustible / Peaje)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = TeqPrimary)
+                            Text("Adjuntar ubicación", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 } else {
@@ -847,8 +848,8 @@ fun RegistroGastoScreen(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = Color(0xFFEFF6FF),
-                            border = BorderStroke(1.dp, Color(0xFF93C5FD)),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -857,18 +858,18 @@ fun RegistroGastoScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                    Icon(Icons.Default.LocationOn, contentDescription = null, tint = Color(0xFF2563EB), modifier = Modifier.size(20.dp))
+                                    Icon(Icons.Default.LocationOn, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Column {
-                                        Text("Ubicación GPS Adjunta al Gasto:", style = MaterialTheme.typography.labelSmall, color = Color(0xFF1D4ED8), fontWeight = FontWeight.Bold)
-                                        Text(state.ubicacionGps ?: "", style = MaterialTheme.typography.bodySmall, color = Color(0xFF1E40AF), fontWeight = FontWeight.Medium)
+                                        Text("Ubicación adjunta", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
+                                        Text(state.ubicacionGps ?: "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
                                     }
                                 }
                                 IconButton(
                                     onClick = { viewModel.onUbicacionGpsChanged(null) },
                                     modifier = Modifier.size(28.dp)
                                 ) {
-                                    Icon(Icons.Default.Close, contentDescription = "Quitar GPS", tint = Color(0xFF6B7280), modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.Close, contentDescription = "Quitar GPS", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
@@ -876,18 +877,36 @@ fun RegistroGastoScreen(
                 }
             }
 
-            // SECCIÓN 2: Categoría y Topes
+            // SECCIÓN 2: Categoría y Topes (cargada desde GET /api/v1/catalogos/categorias)
             item {
                 ExposedDropdownMenuBox(
                     expanded = expandedCategorias,
-                    onExpandedChange = { expandedCategorias = !expandedCategorias }
+                    onExpandedChange = {
+                        if (!expandedCategorias) {
+                            viewModel.refrescarCategoriasDesdeApi()
+                        }
+                        if (categorias.isNotEmpty() || expandedCategorias) {
+                            expandedCategorias = !expandedCategorias
+                        }
+                    }
                 ) {
                     OutlinedTextField(
-                        value = state.categoria?.nombre ?: "Seleccionar Categoría",
+                        value = state.categoria?.nombre ?: when {
+                            isLoadingCategorias && categorias.isEmpty() -> "Consultando categorías en la API…"
+                            categorias.isEmpty() -> "Sin conexión con API (toque para reintentar)"
+                            else -> "Seleccionar Categoría"
+                        },
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Categoría de Gasto *") },
+                        label = { Text("Categoría de Gasto (API) *") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedCategorias) },
+                        supportingText = {
+                            Text(
+                                text = "Catálogo sincronizado desde /api/v1/catalogos/categorias (${categorias.size} disponibles)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.outline
+                            )
+                        },
                         modifier = Modifier.fillMaxWidth().menuAnchor(),
                         shape = RoundedCornerShape(12.dp)
                     )
@@ -916,7 +935,7 @@ fun RegistroGastoScreen(
                     Text(
                         text = "Tope máximo establecido por TEQMED: ${cat.topeMaximoClp.formatClp()}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = TeqPrimary,
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(start = 4.dp, top = 2.dp)
                     )
                 }
@@ -940,7 +959,7 @@ fun RegistroGastoScreen(
                             if (state.montoError != null) {
                                 Icon(Icons.Default.Error, contentDescription = "Error en monto", tint = MaterialTheme.colorScheme.error)
                             } else if (state.montoNumero > 0) {
-                                Icon(Icons.Default.CheckCircle, contentDescription = "Monto válido", tint = TeqSuccess)
+                                Icon(Icons.Default.CheckCircle, contentDescription = "Monto válido", tint = MaterialTheme.colorScheme.primary)
                             }
                         },
                         supportingText = { state.montoError?.let { Text(it, color = MaterialTheme.colorScheme.error) } },
@@ -949,7 +968,7 @@ fun RegistroGastoScreen(
                     )
 
                     Row(modifier = Modifier.weight(1.1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TipoMoneda.values().forEach { moneda ->
+                        monedasDisponibles.forEach { moneda ->
                             FilterChip(
                                 selected = state.tipoMoneda == moneda,
                                 onClick = { viewModel.onMonedaChanged(moneda) },
@@ -998,19 +1017,19 @@ fun RegistroGastoScreen(
                     exit = fadeOut() + shrinkVertically()
                 ) {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFEDD5)),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Warning, contentDescription = null, tint = TeqWarning)
+                                Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = "El monto excede el tope de la categoría (${state.categoria?.topeMaximoClp?.formatClp()})",
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF9A3412)
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer
                                 )
                             }
                             Spacer(modifier = Modifier.height(8.dp))
@@ -1024,7 +1043,7 @@ fun RegistroGastoScreen(
                                     if (state.justificacionError != null) {
                                         Icon(Icons.Default.Error, contentDescription = "Error justificación", tint = MaterialTheme.colorScheme.error)
                                     } else if (state.justificacionTope.trim().length >= 10) {
-                                        Icon(Icons.Default.CheckCircle, contentDescription = "Justificación válida", tint = TeqSuccess)
+                                        Icon(Icons.Default.CheckCircle, contentDescription = "Justificación válida", tint = MaterialTheme.colorScheme.primary)
                                     }
                                 },
                                 supportingText = { state.justificacionError?.let { Text(it, color = MaterialTheme.colorScheme.error) } },
@@ -1050,7 +1069,7 @@ fun RegistroGastoScreen(
                         if (state.fechaError != null) {
                             Icon(Icons.Default.Error, contentDescription = "Error fecha", tint = MaterialTheme.colorScheme.error)
                         } else if (state.fechaGasto.isNotBlank()) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = "Fecha válida", tint = TeqSuccess)
+                            Icon(Icons.Default.CheckCircle, contentDescription = "Fecha válida", tint = MaterialTheme.colorScheme.primary)
                         }
                     },
                     supportingText = {
@@ -1066,7 +1085,8 @@ fun RegistroGastoScreen(
             // SECCIÓN 6: Proveedor, RUT y Folio con Control de Duplicidad e Íconos de Estado (IE 2.1.1)
             item {
                 OutlinedTextField(
-                    value = state.rutProveedor,
+                    value = state.rutProveedor.rutEditable(),
+                    visualTransformation = RutVisualTransformation,
                     onValueChange = { viewModel.onRutChanged(it) },
                     label = { Text("RUT Proveedor *") },
                     placeholder = { Text("76.123.456-7") },
@@ -1075,7 +1095,7 @@ fun RegistroGastoScreen(
                         if (state.rutError != null) {
                             Icon(Icons.Default.Error, contentDescription = "Error RUT", tint = MaterialTheme.colorScheme.error)
                         } else if (RutValidator.isValid(state.rutProveedor)) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = "RUT válido", tint = TeqSuccess)
+                            Icon(Icons.Default.CheckCircle, contentDescription = "RUT válido", tint = MaterialTheme.colorScheme.primary)
                         }
                     },
                     supportingText = { state.rutError?.let { Text(it, color = MaterialTheme.colorScheme.error) } },
@@ -1095,7 +1115,7 @@ fun RegistroGastoScreen(
                         if (state.nombreProveedorError != null) {
                             Icon(Icons.Default.Error, contentDescription = "Error proveedor", tint = MaterialTheme.colorScheme.error)
                         } else if (state.nombreProveedor.trim().length >= 3) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = "Proveedor válido", tint = TeqSuccess)
+                            Icon(Icons.Default.CheckCircle, contentDescription = "Proveedor válido", tint = MaterialTheme.colorScheme.primary)
                         }
                     },
                     supportingText = { state.nombreProveedorError?.let { Text(it, color = MaterialTheme.colorScheme.error) } },
@@ -1115,7 +1135,7 @@ fun RegistroGastoScreen(
                         if (state.duplicadoError != null || state.nroComprobanteError != null) {
                             Icon(Icons.Default.Error, contentDescription = "Error comprobante", tint = MaterialTheme.colorScheme.error)
                         } else if (state.nroComprobante.isNotBlank()) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = "Comprobante válido", tint = TeqSuccess)
+                            Icon(Icons.Default.CheckCircle, contentDescription = "Comprobante válido", tint = MaterialTheme.colorScheme.primary)
                         }
                     },
                     supportingText = {
@@ -1132,20 +1152,20 @@ fun RegistroGastoScreen(
                 Text("Mecanismo de Pago *", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(4.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FormaPago.values().forEach { forma ->
+                    formasPagoDisponibles.forEach { forma ->
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { viewModel.onFormaPagoChanged(forma) },
                             shape = RoundedCornerShape(10.dp),
                             color = if (state.formaPago == forma) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-                            border = if (state.formaPago == forma) CardDefaults.outlinedCardBorder().copy(brush = androidx.compose.ui.graphics.SolidColor(TeqPrimary)) else null
+                            border = if (state.formaPago == forma) CardDefaults.outlinedCardBorder().copy(brush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary)) else null
                         ) {
                             Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     imageVector = Icons.Default.CreditCard,
                                     contentDescription = null,
-                                    tint = if (state.formaPago == forma) TeqPrimary else MaterialTheme.colorScheme.outline
+                                    tint = if (state.formaPago == forma) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
@@ -1170,7 +1190,8 @@ fun RegistroGastoScreen(
             // SECCIÓN 8: Botón Guardar con Validación Integral e Íconos (IE 2.1.1)
             item {
                 Spacer(modifier = Modifier.height(10.dp))
-                GlassmorphicButton(
+                TeqButton(
+                    enabled = !state.isSaving,
                     onClick = {
                         val isValid = viewModel.validateAllFields()
                         if (!isValid) {
@@ -1189,7 +1210,7 @@ fun RegistroGastoScreen(
                                     "El RUT del proveedor no es válido."
                                 state.fechaError != null ->
                                     state.fechaError ?: "La fecha del gasto no es válida."
-                                else -> "Por favor completa o corrige los campos marcados en rojo (*)."
+                                else -> "Revisa los campos marcados con un asterisco."
                             }
                             coroutineScope.launch {
                                 snackbarHostState.showSnackbar(missing)
@@ -1203,15 +1224,14 @@ fun RegistroGastoScreen(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp),
-                    cornerRadius = 14.dp
+                        .heightIn(min = 54.dp),
                 ) {
                     if (state.isSaving) {
-                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
+                        CircularProgressIndicator(color = LocalContentColor.current, modifier = Modifier.size(24.dp))
                     } else {
-                        Icon(Icons.Default.Check, contentDescription = null, tint = Color.White)
+                        Icon(Icons.Default.Check, contentDescription = null, tint = LocalContentColor.current)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Guardar Gasto en Terreno", fontWeight = FontWeight.Bold, color = Color.White)
+                        Text("Guardar gasto", fontWeight = FontWeight.Bold, color = LocalContentColor.current)
                     }
                 }
                 Spacer(modifier = Modifier.height(24.dp))

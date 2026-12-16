@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,7 +33,6 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Toll
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -42,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -65,13 +66,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.teqgastos.feature.mapa.DriverTrackingEngine
 import com.example.teqgastos.feature.mapa.MapTileStyle
+import com.example.teqgastos.model.ConductorFlota
 import com.example.teqgastos.model.CoordenadaGps
 import com.example.teqgastos.model.DriverTrackingStatus
 import com.example.teqgastos.model.TeqRutaFleetCatalog
 import com.example.teqgastos.model.TrasladoTeqRuta
-import com.example.teqgastos.ui.components.GlassmorphicBackground
-import com.example.teqgastos.ui.components.GlassmorphicButton
-import com.example.teqgastos.ui.components.GlassmorphicCard
+import com.example.teqgastos.ui.components.TeqButton
+import com.example.teqgastos.ui.components.TeqCard
 import com.example.teqgastos.ui.components.TeqOdometerWidget
 import com.example.teqgastos.ui.components.TeqRutaMapViewer
 import com.example.teqgastos.ui.components.formatClp
@@ -178,13 +179,16 @@ val TRAMOS_CATALOGO_TEQRUTA = listOf(
 fun MapaRutaScreen(
     rendicionId: Long = 0L,
     initialTramoId: String? = null,
+    conductores: List<ConductorFlota> = TeqRutaFleetCatalog.CONDUCTORES,
+    tramos: List<TrasladoTeqRuta> = TRAMOS_CATALOGO_TEQRUTA,
     onNavigateBack: () -> Unit
 ) {
     val context = LocalContext.current
-    val conductores = TeqRutaFleetCatalog.CONDUCTORES
+    val safeConductores = conductores.ifEmpty { TeqRutaFleetCatalog.CONDUCTORES }
+    val safeTramos = tramos.ifEmpty { TRAMOS_CATALOGO_TEQRUTA }
 
-    val initialDriver = remember(initialTramoId) {
-        conductores.firstOrNull { it.tramoId == initialTramoId } ?: conductores.first()
+    val initialDriver = remember(initialTramoId, safeConductores) {
+        safeConductores.firstOrNull { it.tramoId == initialTramoId } ?: safeConductores.first()
     }
 
     var selectedDriverId by remember { mutableStateOf(initialDriver.id) }
@@ -195,18 +199,18 @@ fun MapaRutaScreen(
     var isTrackingPlaying by remember { mutableStateOf(true) }
     var speedMultiplier by remember { mutableIntStateOf(1) }
     var progress by remember(selectedDriverId, selectedTramoId) {
-        val drv = conductores.firstOrNull { it.id == selectedDriverId }
+        val drv = safeConductores.firstOrNull { it.id == selectedDriverId }
         mutableFloatStateOf(drv?.progresoInicial ?: 0.25f)
     }
     var mapStyle by remember { mutableStateOf(MapTileStyle.VOYAGER) }
     var followDriver by remember { mutableStateOf(false) }
     var fitBoundsTrigger by remember { mutableIntStateOf(0) }
 
-    val activeDriver = remember(selectedDriverId) {
-        conductores.firstOrNull { it.id == selectedDriverId } ?: conductores.first()
+    val activeDriver = remember(selectedDriverId, safeConductores) {
+        safeConductores.firstOrNull { it.id == selectedDriverId } ?: safeConductores.first()
     }
-    val activeTramo = remember(selectedTramoId) {
-        TRAMOS_CATALOGO_TEQRUTA.firstOrNull { it.id == selectedTramoId } ?: TRAMOS_CATALOGO_TEQRUTA.first()
+    val activeTramo = remember(selectedTramoId, safeTramos) {
+        safeTramos.firstOrNull { it.id == selectedTramoId } ?: safeTramos.first()
     }
 
     // Motor de simulación fluida de telemetría GPS (cada 550 ms)
@@ -230,7 +234,7 @@ fun MapaRutaScreen(
         )
     }
 
-    GlassmorphicBackground {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Scaffold(
             containerColor = Color.Transparent,
             topBar = {
@@ -241,7 +245,7 @@ fun MapaRutaScreen(
                                 text = "Seguimiento de Conductores",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = TeqPrimary,
+                                color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -269,7 +273,7 @@ fun MapaRutaScreen(
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.White.copy(alpha = 0.72f)
+                        containerColor = MaterialTheme.colorScheme.surface
                     )
                 )
             }
@@ -291,7 +295,7 @@ fun MapaRutaScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    items(conductores) { drv ->
+                    items(safeConductores) { drv ->
                         val isSelected = drv.id == selectedDriverId
                         val statusColor = when (drv.status) {
                             DriverTrackingStatus.EN_RUTA -> TeqSuccess
@@ -301,7 +305,7 @@ fun MapaRutaScreen(
                         }
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = if (isSelected) TeqPrimary else Color.White.copy(alpha = 0.82f),
+                            color = if (isSelected) TeqPrimary else MaterialTheme.colorScheme.surface,
                             border = BorderStroke(
                                 width = 1.dp,
                                 color = if (isSelected) Color.White.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.9f)
@@ -342,7 +346,7 @@ fun MapaRutaScreen(
                                             modifier = Modifier
                                                 .size(7.dp)
                                                 .clip(CircleShape)
-                                                .background(if (isSelected) Color(0xFF69F0AE) else statusColor)
+                                                .background(if (isSelected) Color(0xFFD8FF7C) else statusColor)
                                         )
                                         Spacer(modifier = Modifier.width(5.dp))
                                         Text(
@@ -371,7 +375,7 @@ fun MapaRutaScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    items(TRAMOS_CATALOGO_TEQRUTA) { t ->
+                    items(safeTramos) { t ->
                         val isSelected = t.id == selectedTramoId
                         FilterChip(
                             selected = isSelected,
@@ -394,7 +398,7 @@ fun MapaRutaScreen(
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = Color(0xFF00838F),
+                                selectedContainerColor = TeqPrimary,
                                 selectedLabelColor = Color.White,
                                 selectedLeadingIconColor = Color.White,
                                 containerColor = Color.White.copy(alpha = 0.78f),
@@ -413,7 +417,7 @@ fun MapaRutaScreen(
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     TeqRutaMapViewer(
-                        traslados = TRAMOS_CATALOGO_TEQRUTA,
+                        traslados = safeTramos,
                         selectedTramoId = selectedTramoId,
                         showControlsOverlay = false,
                         telemetry = telemetry,
@@ -427,7 +431,7 @@ fun MapaRutaScreen(
                     // Badge superior izquierdo de estado en vivo
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = Color(0xDD0B1324),
+                        color = Color(0xEE0D211E),
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
                         modifier = Modifier
                             .align(Alignment.TopStart)
@@ -445,7 +449,7 @@ fun MapaRutaScreen(
                                         when (telemetry.status) {
                                             DriverTrackingStatus.EN_RUTA -> Color(0xFF00E676)
                                             DriverTrackingStatus.EN_PEAJE -> Color(0xFFF59E0B)
-                                            DriverTrackingStatus.EN_HOSPITAL -> Color(0xFF38BDF8)
+                                            DriverTrackingStatus.EN_HOSPITAL -> Color(0xFFC9ED74)
                                             DriverTrackingStatus.DETENIDO -> Color(0xFF94A3B8)
                                         }
                                     )
@@ -473,7 +477,7 @@ fun MapaRutaScreen(
                                 mapStyle = styles[(styles.indexOf(mapStyle) + 1) % styles.size]
                             },
                             colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = Color(0xDD0B1324),
+                                containerColor = Color(0xEE0D211E),
                                 contentColor = Color.White
                             ),
                             modifier = Modifier.size(40.dp)
@@ -484,7 +488,7 @@ fun MapaRutaScreen(
                         FilledIconButton(
                             onClick = { followDriver = !followDriver },
                             colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = if (followDriver) TeqPrimary else Color(0xDD0B1324),
+                                containerColor = if (followDriver) TeqPrimary else Color(0xEE0D211E),
                                 contentColor = Color.White
                             ),
                             modifier = Modifier.size(40.dp)
@@ -498,7 +502,7 @@ fun MapaRutaScreen(
                                 fitBoundsTrigger++
                             },
                             colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = Color(0xDD0B1324),
+                                containerColor = Color(0xEE0D211E),
                                 contentColor = Color.White
                             ),
                             modifier = Modifier.size(40.dp)
@@ -508,13 +512,12 @@ fun MapaRutaScreen(
                     }
                 }
 
-                // 4. Panel HUD Glassmorphic de Telemetría del Conductor y Controles
-                GlassmorphicCard(
+                // 4. Telemetría y controles del conductor
+                TeqCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     cornerRadius = 20.dp,
-                    elevation = 6.dp
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -526,7 +529,7 @@ fun MapaRutaScreen(
                                 text = "${activeDriver.nombre} · ${activeDriver.vehiculo}",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = TeqPrimary,
+                                color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -540,14 +543,14 @@ fun MapaRutaScreen(
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Surface(
-                            color = TeqPrimary.copy(alpha = 0.12f),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text(
                                 text = "${(telemetry.progress * 100).toInt()}%",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = TeqPrimary,
+                                color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
@@ -561,7 +564,7 @@ fun MapaRutaScreen(
                             .fillMaxWidth()
                             .height(6.dp)
                             .clip(RoundedCornerShape(4.dp)),
-                        color = Color(0xFF00838F),
+                        color = MaterialTheme.colorScheme.primary,
                         trackColor = TeqPrimary.copy(alpha = 0.15f)
                     )
 
@@ -616,7 +619,7 @@ fun MapaRutaScreen(
 
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = TeqPrimary.copy(alpha = 0.12f),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                             modifier = Modifier.clickable {
                                 speedMultiplier = when (speedMultiplier) {
                                     1 -> 2
@@ -629,7 +632,7 @@ fun MapaRutaScreen(
                                 text = "${speedMultiplier}x",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = TeqPrimary,
+                                color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
                             )
                         }
@@ -655,7 +658,7 @@ fun MapaRutaScreen(
                             }
                         }
 
-                        GlassmorphicButton(
+                        TeqButton(
                             onClick = {
                                 launchExternalGpsNavigation(
                                     context = context,
@@ -668,14 +671,12 @@ fun MapaRutaScreen(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(38.dp),
-                            cornerRadius = 12.dp,
-                            elevation = 3.dp
+                                .heightIn(min = 48.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Navigation,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = LocalContentColor.current,
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -683,7 +684,7 @@ fun MapaRutaScreen(
                                 text = "GPS Ruta",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = LocalContentColor.current
                             )
                         }
                     }

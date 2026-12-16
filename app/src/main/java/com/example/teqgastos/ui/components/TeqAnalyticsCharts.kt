@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.teqgastos.data.local.entity.GastoEntity
-import com.example.teqgastos.ui.theme.TeqPrimary
 
 data class SliceData(
     val label: String,
@@ -54,13 +53,13 @@ data class SliceData(
 
 // Paleta semántica para categorías de gasto TEQMED
 val CATEGORY_COLORS = listOf(
-    Color(0xFF0061A4), // Azul TEQMED (Combustible)
-    Color(0xFF00A3E0), // Cian médico (Peajes)
-    Color(0xFF10B981), // Verde esmeralda (Alimentación)
-    Color(0xFFF59E0B), // Ámbar (Alojamiento)
-    Color(0xFF8B5CF6), // Violeta (Estacionamiento)
-    Color(0xFFEC4899), // Magenta (Insumos urgentes)
-    Color(0xFF64748B)  // Gris slate (Otros)
+    Color(0xFF02473F),
+    Color(0xFFC9ED74),
+    Color(0xFFD5A875),
+    Color(0xFF567D6C),
+    Color(0xFFAC7046),
+    Color(0xFF859B46),
+    Color(0xFF7D8782)
 )
 
 /**
@@ -141,7 +140,7 @@ fun TeqDonutChart(
                     text = centerSubtitle,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = TeqPrimary
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
         }
@@ -237,7 +236,7 @@ fun TeqGastosAnalyticsDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.PieChart, contentDescription = null, tint = TeqPrimary)
+                        Icon(Icons.Default.PieChart, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Análisis Financiero",

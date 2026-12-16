@@ -14,6 +14,7 @@ import com.example.teqgastos.model.EstadoGasto
 import com.example.teqgastos.model.FormaPago
 import com.example.teqgastos.model.TipoMoneda
 import com.example.teqgastos.ui.components.RutValidator
+import com.example.teqgastos.ui.components.rutEditable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -91,6 +92,15 @@ class GastoFormViewModel(
         initialValue = emptyList()
     )
 
+    private val _isLoadingCategorias = MutableStateFlow(false)
+    val isLoadingCategorias: StateFlow<Boolean> = _isLoadingCategorias.asStateFlow()
+
+    private val _monedasDisponibles = MutableStateFlow(TipoMoneda.values().toList())
+    val monedasDisponibles: StateFlow<List<TipoMoneda>> = _monedasDisponibles.asStateFlow()
+
+    private val _formasPagoDisponibles = MutableStateFlow(FormaPago.values().toList())
+    val formasPagoDisponibles: StateFlow<List<FormaPago>> = _formasPagoDisponibles.asStateFlow()
+
     private val _formState = MutableStateFlow(GastoFormState(rendicionId = rendicionId, gastoId = gastoId))
     val formState: StateFlow<GastoFormState> = _formState.asStateFlow()
 
@@ -99,6 +109,9 @@ class GastoFormViewModel(
     private var duplicateJob: Job? = null
 
     init {
+        // Cargar catálogos de Categorías, Monedas y Formas de Pago directamente desde la API REST
+        refrescarCategoriasDesdeApi()
+
         // Cargar indicadores de la API pública en vivo
         viewModelScope.launch {
             val ind = repository.refrescarIndicadores()
@@ -109,6 +122,47 @@ class GastoFormViewModel(
 
         if (gastoId > 0) {
             loadGasto(gastoId)
+        }
+    }
+
+    fun refrescarCategoriasDesdeApi() {
+        viewModelScope.launch {
+            _isLoadingCategorias.value = true
+            try {
+                val consolidated = repository.obtenerCatalogosConsolidados()
+                if (consolidated.isSuccess) {
+                    val body = consolidated.getOrNull()
+                    if (body != null) {
+                        val remoteMonedas = body.monedas.mapNotNull { dto ->
+                            runCatching { TipoMoneda.valueOf(dto.codigo.uppercase()) }.getOrNull()
+                        }
+                        if (remoteMonedas.isNotEmpty()) {
+                            _monedasDisponibles.value = remoteMonedas
+                        }
+                        val remoteFormas = body.formasPago.mapNotNull { dto ->
+                            runCatching { FormaPago.valueOf(dto.codigo.uppercase()) }.getOrNull()
+                        }
+                        if (remoteFormas.isNotEmpty()) {
+                            _formasPagoDisponibles.value = remoteFormas
+                        }
+                    }
+                } else {
+                    repository.sincronizarCatalogosDesdeApi()
+                }
+
+                // Si se estaba editando un gasto y la categoría aún no estaba en caché antes de la respuesta API, vincularla
+                if (gastoId > 0 && _formState.value.categoria == null) {
+                    val gasto = repository.getGastoById(gastoId)
+                    if (gasto != null) {
+                        val matched = repository.getCategorias().first().firstOrNull { it.id == gasto.categoriaId }
+                        if (matched != null) {
+                            _formState.value = _formState.value.copy(categoria = matched)
+                        }
+                    }
+                }
+            } finally {
+                _isLoadingCategorias.value = false
+            }
         }
     }
 
@@ -163,8 +217,8 @@ class GastoFormViewModel(
     }
 
     fun onRutChanged(nuevoRut: String) {
-        val formatted = RutValidator.formatRut(nuevoRut)
-        val error = if (formatted.length >= 8 && !RutValidator.isValid(formatted)) {
+        val formatted = RutValidator.formatRut(nuevoRut.rutEditable())
+        val error = if (formatted.rutEditable().length >= 8 && !RutValidator.isValid(formatted)) {
             "RUT inválido (revise dígito verificador)"
         } else {
             null
@@ -295,7 +349,7 @@ class GastoFormViewModel(
         var current = _formState.value
         if (!rut.isNullOrBlank()) {
             val formatted = RutValidator.formatRut(rut)
-            val error = if (formatted.length >= 8 && !RutValidator.isValid(formatted)) {
+            val error = if (formatted.rutEditable().length >= 8 && !RutValidator.isValid(formatted)) {
                 "RUT inválido (revise dígito verificador)"
             } else null
             current = current.copy(rutProveedor = formatted, rutError = error)

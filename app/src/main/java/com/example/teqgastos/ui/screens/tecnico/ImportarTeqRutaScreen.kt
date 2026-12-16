@@ -92,7 +92,7 @@ fun ImportarTeqRutaScreen(
                 },
                 actions = {
                     IconButton(onClick = { onNavigateToMapa(rendicionId, tramoSeleccionadoEnMapaId) }) {
-                        Icon(Icons.Default.Map, contentDescription = "Pantalla Completa Mapa", tint = TeqPrimary)
+                        Icon(Icons.Default.Map, contentDescription = "Pantalla Completa Mapa", tint = MaterialTheme.colorScheme.primary)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -113,7 +113,7 @@ fun ImportarTeqRutaScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text("Total a Importar (${seleccionados.size} tramos):", fontWeight = FontWeight.SemiBold)
-                            Text((totalCombustible + totalPeajes).formatClp(), fontWeight = FontWeight.Bold, color = TeqPrimary)
+                            Text((totalCombustible + totalPeajes).formatClp(), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         Button(
@@ -144,7 +144,7 @@ fun ImportarTeqRutaScreen(
             TabRow(
                 selectedTabIndex = vistaModo,
                 containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = TeqPrimary
+                contentColor = MaterialTheme.colorScheme.primary
             ) {
                 Tab(
                     selected = vistaModo == 0,
@@ -170,13 +170,13 @@ fun ImportarTeqRutaScreen(
                 ) {
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.AltRoute, contentDescription = null, tint = TeqPrimary)
+                            Icon(Icons.Default.AltRoute, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "Traslados Registrados en TeqRuta",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = TeqPrimary
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                         Text(
@@ -227,11 +227,11 @@ fun ImportarTeqRutaScreen(
                                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                                         Column {
                                             Text("Peajes TAG", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
-                                            Text(traslado.peajesClp.formatClp(), fontWeight = FontWeight.SemiBold, color = TeqPrimary)
+                                            Text(traslado.peajesClp.formatClp(), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                                         }
                                         Column {
                                             Text("Combustible", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
-                                            Text(traslado.combustibleClp.formatClp(), fontWeight = FontWeight.SemiBold, color = TeqPrimary)
+                                            Text(traslado.combustibleClp.formatClp(), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                                         }
                                     }
 
@@ -241,9 +241,9 @@ fun ImportarTeqRutaScreen(
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                         modifier = Modifier.height(34.dp)
                                     ) {
-                                        Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(14.dp), tint = TeqPrimary)
+                                        Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Ver en Mapa", style = MaterialTheme.typography.labelSmall, color = TeqPrimary, fontWeight = FontWeight.Bold)
+                                        Text("Ver en Mapa", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -331,7 +331,7 @@ fun ImportarTeqRutaScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.height(42.dp)
                             ) {
-                                Icon(Icons.Default.Fullscreen, contentDescription = "Pantalla Completa", tint = TeqPrimary)
+                                Icon(Icons.Default.Fullscreen, contentDescription = "Pantalla Completa", tint = MaterialTheme.colorScheme.primary)
                             }
                         }
                     }

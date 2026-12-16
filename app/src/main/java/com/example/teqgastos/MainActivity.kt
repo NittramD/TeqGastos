@@ -6,9 +6,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.navigation.compose.rememberNavController
 import com.example.teqgastos.data.datastore.ThemeMode
@@ -27,6 +29,13 @@ class MainActivity : FragmentActivity() {
                 ThemeMode.SYSTEM -> isSystemDark
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
+            }
+
+            LaunchedEffect(isDarkTheme) {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !isDarkTheme
+                    isAppearanceLightNavigationBars = !isDarkTheme
+                }
             }
 
             TeqGastosTheme(darkTheme = isDarkTheme) {

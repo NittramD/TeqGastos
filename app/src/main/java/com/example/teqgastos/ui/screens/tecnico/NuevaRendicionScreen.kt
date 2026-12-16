@@ -21,7 +21,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.LocationCity
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -50,12 +50,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.teqgastos.data.local.entity.CentroCostoEntity
-import com.example.teqgastos.ui.components.GlassmorphicButton
+import com.example.teqgastos.ui.components.TeqButton
 import com.example.teqgastos.ui.components.NielsenHelpDialog
 import com.example.teqgastos.ui.components.TeqConfirmationDialog
-import com.example.teqgastos.ui.theme.NeuBackground
-import com.example.teqgastos.ui.theme.TeqPrimary
-import com.example.teqgastos.ui.theme.TeqSuccess
 import com.example.teqgastos.ui.viewmodel.TecnicoViewModel
 import java.time.LocalDate
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -75,6 +72,13 @@ fun NuevaRendicionScreen(
     onRendicionCreated: (Long) -> Unit
 ) {
     val centrosCosto by viewModel.centrosCosto.collectAsState()
+    val userSession by viewModel.userSession.collectAsState()
+    val isLoadingCatalogos by viewModel.isLoadingCatalogos.collectAsState()
+
+    // Cargar Centros de Costo en vivo desde GET /api/v1/catalogos/centros-costo al abrir el formulario
+    LaunchedEffect(Unit) {
+        viewModel.refrescarCatalogosDesdeApi()
+    }
 
     val initialDate by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     val initialEnd by rememberSaveable { mutableStateOf(LocalDate.now().plusDays(2).toString()) }
@@ -134,7 +138,7 @@ fun NuevaRendicionScreen(
     }
 
     Scaffold(
-        containerColor = NeuBackground,
+        containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
@@ -146,10 +150,10 @@ fun NuevaRendicionScreen(
                 },
                 actions = {
                     IconButton(onClick = { showHelpDialog = true }) {
-                        Icon(Icons.Default.HelpOutline, contentDescription = "Ayuda y Políticas", tint = TeqPrimary)
+                        Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = "Ayuda y Políticas", tint = MaterialTheme.colorScheme.primary)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = NeuBackground)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
             )
         }
     ) { padding ->
@@ -166,7 +170,7 @@ fun NuevaRendicionScreen(
                     text = "Datos de la Comisión en Terreno",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = TeqPrimary
+                    color = MaterialTheme.colorScheme.primary
                 )
                 Text(
                     text = "Primero crea la rendición; después agrega los gastos y envíala a jefatura. Los campos con * son obligatorios.",
@@ -191,7 +195,7 @@ fun NuevaRendicionScreen(
                         if (tituloError != null) {
                             Icon(Icons.Default.Error, contentDescription = "Error título", tint = MaterialTheme.colorScheme.error)
                         } else if (titulo.trim().length >= 5) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = "Título válido", tint = TeqSuccess)
+                            Icon(Icons.Default.CheckCircle, contentDescription = "Título válido", tint = MaterialTheme.colorScheme.primary)
                         }
                     },
                     supportingText = { tituloError?.let { Text(it, color = MaterialTheme.colorScheme.error) } },
@@ -200,22 +204,49 @@ fun NuevaRendicionScreen(
                 )
             }
 
-            // Selector de Centro de Costo (ExposedDropdownMenu)
+            // Selector de Centro de Costo (ExposedDropdownMenu cargado desde la API)
             item {
                 ExposedDropdownMenuBox(
                     expanded = expandedDropdown,
-                    onExpandedChange = { if (!isCreating && centrosCosto.isNotEmpty()) expandedDropdown = !expandedDropdown }
+                    onExpandedChange = {
+                        if (!isCreating) {
+                            if (!expandedDropdown) {
+                                viewModel.refrescarCatalogosDesdeApi()
+                            }
+                            if (centrosCosto.isNotEmpty() || expandedDropdown) {
+                                expandedDropdown = !expandedDropdown
+                            }
+                        }
+                    }
                 ) {
                     OutlinedTextField(
                         value = selectedCentroCosto?.let { "${it.codigo} - ${it.nombre}" } ?: "",
                         onValueChange = {},
                         readOnly = true,
-                        enabled = !isCreating && centrosCosto.isNotEmpty(),
-                        label = { Text("Centro de Costo Asignado *") },
-                        placeholder = { Text(if (centrosCosto.isEmpty()) "Esperando centros de costo…" else "Seleccionar clínica u hospital") },
+                        enabled = !isCreating,
+                        label = { Text("Centro de Costo Asignado (API) *") },
+                        placeholder = {
+                            Text(
+                                when {
+                                    isLoadingCatalogos && centrosCosto.isEmpty() -> "Consultando centros de costo en la API…"
+                                    centrosCosto.isEmpty() -> "Sin conexión con API (toque para reintentar)"
+                                    else -> "Seleccionar clínica u hospital"
+                                }
+                            )
+                        },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedDropdown) },
                         isError = centroError != null,
-                        supportingText = { centroError?.let { Text(it, color = MaterialTheme.colorScheme.error) } },
+                        supportingText = {
+                            if (centroError != null) {
+                                Text(centroError!!, color = MaterialTheme.colorScheme.error)
+                            } else {
+                                Text(
+                                    text = "Catálogo sincronizado en vivo desde /api/v1/catalogos/centros-costo (${centrosCosto.size} disponibles)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.outline
+                                )
+                            }
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .menuAnchor(),
@@ -306,8 +337,8 @@ fun NuevaRendicionScreen(
                                 titulo = titulo.trim(),
                                 fechaInicio = fechaInicio.trim(),
                                 fechaFin = fechaFin.trim(),
-                                tecnicoNombre = "Gerardo Galán",
-                                tecnicoRut = "17.482.913-K",
+                                tecnicoNombre = userSession.nombre,
+                                tecnicoRut = userSession.rut,
                                 centroCostoId = centro.id,
                                 centroCostoNombre = centro.nombre,
                                 fondoInicial = fondo,

@@ -5,9 +5,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -32,16 +29,10 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SwitchAccount
 import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -70,7 +61,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -80,17 +70,13 @@ import com.example.teqgastos.data.datastore.UserPreferences
 import com.example.teqgastos.data.remote.RetrofitClient
 import com.example.teqgastos.model.UserRole
 import com.example.teqgastos.ui.components.AccountSwitcherDialog
-import com.example.teqgastos.ui.components.TEQMED_PROFILES
-import com.example.teqgastos.ui.components.GlassmorphicButton
-import com.example.teqgastos.ui.components.NeumorphicCard
 import com.example.teqgastos.ui.components.ShimmerGastoCard
 import com.example.teqgastos.ui.components.ShimmerRendicionCard
+import com.example.teqgastos.ui.components.TEQMED_PROFILES
+import com.example.teqgastos.ui.components.TeqCard
 import com.example.teqgastos.ui.components.TeqConfirmationDialog
 import com.example.teqgastos.ui.components.TeqPulsingLoader
 import com.example.teqgastos.ui.theme.LocalIsDarkTheme
-import com.example.teqgastos.ui.theme.TeqPrimary
-import com.example.teqgastos.ui.theme.TeqSuccess
-import com.example.teqgastos.ui.theme.neuBackgroundColor
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -142,7 +128,7 @@ fun ConfiguracionesScreen(
 
     if (showLogoutDialog) {
         TeqConfirmationDialog(
-            title = "¿Cerrar Sesión Activa?",
+            title = "¿Cerrar sesión Activa?",
             message = "¿Estás seguro de que deseas cerrar la sesión de ${session?.nombre ?: "este usuario"}? Se revocarán los tokens de acceso y deberás autenticarte de nuevo.",
             confirmText = "Cerrar Sesión",
             cancelText = "Cancelar",
@@ -157,13 +143,13 @@ fun ConfiguracionesScreen(
     }
 
     Scaffold(
-        containerColor = neuBackgroundColor(),
+        containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        text = "Configuración y Preferencias",
+                        text = "Configuración",
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleMedium
                     )
@@ -176,7 +162,7 @@ fun ConfiguracionesScreen(
                         )
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = neuBackgroundColor())
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
             )
         }
     ) { padding ->
@@ -190,19 +176,18 @@ fun ConfiguracionesScreen(
             // SECCIÓN 1: APARIENCIA Y MODO OSCURO
             item {
                 Text(
-                    text = "Apariencia y Tema",
+                    text = "Apariencia",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = TeqPrimary,
+                    color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(start = 4.dp, top = 8.dp)
                 )
             }
 
             item {
-                NeumorphicCard(
+                TeqCard(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 18.dp,
-                    elevation = 4.dp
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -212,27 +197,27 @@ fun ConfiguracionesScreen(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(TeqPrimary.copy(alpha = 0.12f)),
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = if (isDark) Icons.Default.DarkMode else Icons.Default.LightMode,
                                 contentDescription = null,
-                                tint = TeqPrimary,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Modo de Visualización",
+                                text = "Tema",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Adapta las sombras Neumorphic y colores M3",
+                                text = "Elige claro, oscuro o el tema del dispositivo.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.outline
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -288,19 +273,18 @@ fun ConfiguracionesScreen(
             // SECCIÓN 2: CONECTIVIDAD & MODO TERRENO OFFLINE
             item {
                 Text(
-                    text = "Conectividad y Sincronización",
+                    text = "Conexión y sincronización",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = TeqPrimary,
+                    color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(start = 4.dp, top = 8.dp)
                 )
             }
 
             item {
-                NeumorphicCard(
+                TeqCard(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 18.dp,
-                    elevation = 4.dp
                 ) {
                     // Switch de Modo Terreno Offline
                     Row(
@@ -313,27 +297,27 @@ fun ConfiguracionesScreen(
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (isOfflineSimulated) Color(0xFFFFEDD5) else Color(0xFFDCFCE7)),
+                                    .background(if (isOfflineSimulated) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = if (isOfflineSimulated) Icons.Default.CloudOff else Icons.Default.CloudDone,
                                     contentDescription = null,
-                                    tint = if (isOfflineSimulated) Color(0xFFEA580C) else TeqSuccess,
+                                    tint = if (isOfflineSimulated) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
-                                    text = "Simulador Modo Offline",
+                                    text = "Simular falta de conexión",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = if (isOfflineSimulated) "Operando exclusivamente con Room SQLite" else "Sincronización online habilitada",
+                                    text = if (isOfflineSimulated) "Los cambios se guardan en el dispositivo" else "Sincronización habilitada",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.outline
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -343,11 +327,11 @@ fun ConfiguracionesScreen(
                                 coroutineScope.launch {
                                     app.userPreferences.setOfflineSimulation(enabled)
                                     snackbarHostState.showSnackbar(
-                                        if (enabled) "Modo Offline forzado para demostración." else "Modo de red restaurado."
+                                        if (enabled) "Simulación sin conexión activada." else "Modo de red restaurado."
                                     )
                                 }
                             },
-                            colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFFEA580C))
+                            colors = SwitchDefaults.colors(checkedThumbColor = MaterialTheme.colorScheme.tertiary)
                         )
                     }
 
@@ -363,14 +347,14 @@ fun ConfiguracionesScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Sincronizar con ERP Central",
+                                text = "Sincronizar con el ERP",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Envía gastos pendientes mediante WorkManager",
+                                text = "Envía los gastos pendientes al servidor.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.outline
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         IconButton(
@@ -389,7 +373,7 @@ fun ConfiguracionesScreen(
                                 }
                             }
                         ) {
-                            Icon(Icons.Default.Sync, contentDescription = "Sincronizar", tint = TeqPrimary)
+                            Icon(Icons.Default.Sync, contentDescription = "Sincronizar", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
 
@@ -399,14 +383,14 @@ fun ConfiguracionesScreen(
 
                     // Configuración del Servidor API REST (Node.js / Express)
                     Text(
-                        text = "Endpoint Servidor API REST",
+                        text = "Servidor de sincronización",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Emulador: http://10.0.2.2:3000/ · USB/LAN: IP de tu equipo",
+                        text = "Usa http://10.0.2.2:3000/ en el emulador o la IP de tu equipo en la red local.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.outline
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(8.dp))
 
@@ -414,7 +398,7 @@ fun ConfiguracionesScreen(
                         value = apiUrlInput,
                         onValueChange = { apiUrlInput = it },
                         singleLine = true,
-                        label = { Text("URL Base API REST") },
+                        label = { Text("Dirección del servidor") },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     )
@@ -442,7 +426,7 @@ fun ConfiguracionesScreen(
                         Text(
                             text = apiHealthSummary!!,
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (apiHealthSummary!!.startsWith("Online")) TeqSuccess else Color(0xFFEA580C),
+                            color = if (apiHealthSummary!!.startsWith("Online")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -474,10 +458,9 @@ fun ConfiguracionesScreen(
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = TeqPrimary)
+                        shape = RoundedCornerShape(50)
                     ) {
-                        Text(if (isTestingApi) "Verificando API REST..." else "Guardar URL y Probar Conexión")
+                        Text(if (isTestingApi) "Verificando…" else "Guardar y probar conexión")
                     }
                 }
             }
@@ -485,19 +468,18 @@ fun ConfiguracionesScreen(
             // SECCIÓN 3: SEGURIDAD Y SESIÓN ACTIVA
             item {
                 Text(
-                    text = "Seguridad y Credenciales",
+                    text = "Seguridad y cuenta",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = TeqPrimary,
+                    color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(start = 4.dp, top = 8.dp)
                 )
             }
 
             item {
-                NeumorphicCard(
+                TeqCard(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 18.dp,
-                    elevation = 4.dp
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -509,27 +491,27 @@ fun ConfiguracionesScreen(
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(TeqPrimary.copy(alpha = 0.12f)),
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Fingerprint,
                                     contentDescription = null,
-                                    tint = TeqPrimary,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
-                                    text = "Acceso con Biometría",
+                                    text = "Acceso con biometría",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     text = "Huella digital o reconocimiento facial",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.outline
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -555,14 +537,14 @@ fun ConfiguracionesScreen(
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Text(
-                                    text = "Usuario Activo: ${session?.nombre}",
+                                    text = "${session?.nombre}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "RUT: ${session?.rut} · Rol: ${session?.rol?.displayName}",
+                                    text = "${session?.rut} · ${session?.rol?.displayName}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.outline
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -584,7 +566,7 @@ fun ConfiguracionesScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Cambiar Cuenta",
+                                    text = "Cambiar cuenta",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -593,21 +575,21 @@ fun ConfiguracionesScreen(
                             Button(
                                 onClick = { showLogoutDialog = true },
                                 modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.Logout,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
-                                    tint = Color.White
+                                    tint = MaterialTheme.colorScheme.onError
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = "Cerrar Sesión",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = MaterialTheme.colorScheme.onError
                                 )
                             }
                         }
@@ -618,19 +600,18 @@ fun ConfiguracionesScreen(
             // SECCIÓN 4: ANIMACIONES Y EXPERIENCIA VISUAL (IE 2.2.1 / IE 2.2.2)
             item {
                 Text(
-                    text = "Animaciones y Demostración UX",
+                    text = "Vista previa de carga",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = TeqPrimary,
+                    color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(start = 4.dp, top = 8.dp)
                 )
             }
 
             item {
-                NeumorphicCard(
+                TeqCard(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 18.dp,
-                    elevation = 4.dp
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -639,14 +620,14 @@ fun ConfiguracionesScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Previsualizar Shimmer Skeletons",
+                                text = "Mostrar animaciones de carga",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Efecto de carga animado continuo (Heurística Nielsen #1)",
+                                text = "Ejemplo de cómo aparecen los datos al cargar.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.outline
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Switch(
@@ -665,28 +646,28 @@ fun ConfiguracionesScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                text = "Esqueleto Shimmer para Rendiciones:",
+                                text = "Rendiciones",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = TeqPrimary
+                                color = MaterialTheme.colorScheme.primary
                             )
                             ShimmerRendicionCard()
 
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Esqueleto Shimmer para Gastos:",
+                                text = "Gastos",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = TeqPrimary
+                                color = MaterialTheme.colorScheme.primary
                             )
                             ShimmerGastoCard()
 
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Cargador Pulsante de Ondas:",
+                                text = "Indicador de progreso",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = TeqPrimary
+                                color = MaterialTheme.colorScheme.primary
                             )
                             TeqPulsingLoader(message = "Simulando lectura y sincronización...")
                         }
@@ -696,13 +677,12 @@ fun ConfiguracionesScreen(
 
             // SECCIÓN 5: INFORMACIÓN DE APLICACIÓN Y BASE DE DATOS
             item {
-                NeumorphicCard(
+                TeqCard(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 18.dp,
-                    elevation = 3.dp
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Info, contentDescription = null, tint = TeqPrimary)
+                        Icon(Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
@@ -713,12 +693,7 @@ fun ConfiguracionesScreen(
                             Text(
                                 text = "Versión 1.2.0 · Evaluación Parcial 3 (DSY1105)",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.outline
-                            )
-                            Text(
-                                text = "Persistencia: SQLite 3 vía Room Database con KSP",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.outline
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -756,19 +731,19 @@ private fun ThemeOptionChip(
                 imageVector = icon,
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
-                tint = if (isSelected) TeqPrimary else MaterialTheme.colorScheme.outline
+                tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
             )
         },
         modifier = modifier,
         shape = RoundedCornerShape(10.dp),
         colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = TeqPrimary.copy(alpha = 0.15f),
-            selectedLabelColor = TeqPrimary
+            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
         ),
         border = FilterChipDefaults.filterChipBorder(
             enabled = true,
             selected = isSelected,
-            borderColor = if (isSelected) TeqPrimary else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+            borderColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
         )
     )
 }

@@ -1,11 +1,11 @@
 import { Router } from 'express';
-import { getCentrosCosto, getCategorias } from '../controllers/catalogos.controller';
-import { authenticateToken } from '../middleware/auth.middleware';
+import { getAllCatalogos, getCentrosCosto, getCategorias } from '../controllers/catalogos.controller';
 
 const router = Router();
 
-// Catálogos accesibles para usuarios autenticados
-router.get('/centros-costo', authenticateToken, getCentrosCosto);
-router.get('/categorias', authenticateToken, getCategorias);
+// Catálogos maestros servidos desde MySQL para poblar combo boxes y selectores desde la API
+router.get('/', getAllCatalogos);
+router.get('/centros-costo', getCentrosCosto);
+router.get('/categorias', getCategorias);
 
 export default router;

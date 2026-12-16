@@ -6,10 +6,10 @@ export const errorHandler = (
   res: Response,
   next: NextFunction
 ): void => {
-  console.error('[Error Middleware]:', err);
-
-  const statusCode = err.statusCode || err.status || 500;
-  const message = err.message || 'Error interno del servidor';
+  if (res.headersSent) return next(err);
+  const statusCode = err.code === 'LIMIT_FILE_SIZE' ? 413 : err.name === 'MulterError' ? 400 : err.statusCode || err.status || 500;
+  if (statusCode >= 500) console.error('[Error Middleware]', err.message);
+  const message = statusCode === 413 ? 'La solicitud supera el tamaño permitido' : err.message || 'Error interno del servidor';
 
   res.status(statusCode).json({
     success: false,

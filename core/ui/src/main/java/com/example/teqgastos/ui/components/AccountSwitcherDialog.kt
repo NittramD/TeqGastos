@@ -41,7 +41,6 @@ import androidx.compose.ui.unit.dp
 import com.example.teqgastos.model.DemoAccountsCatalog
 import com.example.teqgastos.model.UserRole
 import com.example.teqgastos.ui.theme.TeqPrimary
-import com.example.teqgastos.ui.theme.TeqSuccess
 
 data class CorporateUserProfile(
     val role: UserRole,
@@ -86,7 +85,7 @@ fun AccountSwitcherDialog(
             Icon(
                 imageVector = Icons.Default.SwitchAccount,
                 contentDescription = null,
-                tint = TeqPrimary,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(32.dp)
             )
         },
@@ -166,14 +165,14 @@ fun AccountSwitcherDialog(
                                             text = "Activo",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = TeqSuccess
+                                            color = MaterialTheme.colorScheme.primary
                                         )
                                     }
                                 }
                                 Text(
                                     text = "RUT: ${profile.rut}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = TeqPrimary,
+                                    color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.Medium
                                 )
                                 Text(
@@ -188,7 +187,7 @@ fun AccountSwitcherDialog(
                                 Icon(
                                     imageVector = Icons.Default.CheckCircle,
                                     contentDescription = "Sesión Activa",
-                                    tint = TeqPrimary,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }

@@ -1,8 +1,12 @@
 import { Request, Response } from 'express';
+import { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import {
-  db,
+  pool,
+  mapAuditoriaRow,
+  mapCentroCostoRow,
+  mapGastoRow,
+  mapRendicionRow,
   Rendicion,
-  Auditoria,
   Gasto,
   ESTADOS_RENDICION_VALIDOS,
   EstadoRendicion,
@@ -10,6 +14,18 @@ import {
   normalizeFormaPago,
   normalizeRut
 } from '../db/database';
+
+function puedeResolver(rol: string, estado: EstadoRendicion): boolean {
+  switch (estado) {
+    case 'BORRADOR':
+    case 'ENVIADA': return rol === 'TECNICO' || rol === 'SUPERVISOR';
+    case 'OBSERVADA':
+    case 'APROBADA_JEFATURA': return rol === 'SUPERVISOR';
+    case 'APROBADA_FINANZAS':
+    case 'REEMBOLSADA': return rol === 'FINANZAS';
+    case 'RECHAZADA': return rol === 'SUPERVISOR' || rol === 'FINANZAS';
+  }
+}
 
 export function buildRendicionSummaries(rendicion: Rendicion, allGastos: Gasto[]) {
   const gastos = allGastos.filter((g) => g.rendicionId === rendicion.id);
@@ -41,11 +57,15 @@ export function buildRendicionSummaries(rendicion: Rendicion, allGastos: Gasto[]
 
 export const getRendiciones = async (req: Request, res: Response): Promise<void> => {
   try {
-    const data = db.getData();
-    const user = req.user;
-    let list = [...data.rendiciones].sort((a, b) => b.createdAt - a.createdAt);
+    const [rendRows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM rendiciones ORDER BY created_at DESC'
+    );
+    const [gastoRows] = await pool.query<RowDataPacket[]>('SELECT * FROM gastos');
 
-    // Si el usuario es técnico, solo ve sus propias rendiciones
+    const user = req.user;
+    let list = rendRows.map(mapRendicionRow);
+    const allGastos = gastoRows.map(mapGastoRow);
+
     if (user && user.rol === 'TECNICO') {
       list = list.filter((r) => normalizeRut(r.tecnicoRut) === normalizeRut(user.rut));
     } else if (typeof req.query.tecnicoRut === 'string' && req.query.tecnicoRut.trim() !== '') {
@@ -67,7 +87,7 @@ export const getRendiciones = async (req: Request, res: Response): Promise<void>
     }
 
     const enriched = list.map((rendicion) => {
-      const { gastos: _gastos, ...summary } = buildRendicionSummaries(rendicion, data.gastos);
+      const { gastos: _gastos, ...summary } = buildRendicionSummaries(rendicion, allGastos);
       return {
         ...rendicion,
         ...summary
@@ -88,30 +108,35 @@ export const getRendiciones = async (req: Request, res: Response): Promise<void>
 export const getRendicionById = async (req: Request, res: Response): Promise<void> => {
   try {
     const id = parseInt(req.params.id, 10);
-    const data = db.getData();
-    const rendicion = data.rendiciones.find((r) => r.id === id);
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM rendiciones WHERE id = ? LIMIT 1',
+      [id]
+    );
 
-    if (!rendicion) {
+    if (rows.length === 0) {
       res.status(404).json({ success: false, error: 'Rendición no encontrada' });
       return;
     }
 
-    if (req.user && req.user.rol === 'TECNICO' && normalizeRut(rendicion.tecnicoRut) !== normalizeRut(req.user.rut)) {
-      res.status(403).json({ success: false, error: 'No tienes acceso a esta rendición' });
-      return;
-    }
+    const rendicion = mapRendicionRow(rows[0]);
 
-    const summary = buildRendicionSummaries(rendicion, data.gastos);
-    const auditoria = data.auditoria
-      .filter((a) => a.rendicionId === id)
-      .sort((a, b) => b.timestamp - a.timestamp);
+    const [gastoRows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM gastos WHERE rendicion_id = ? ORDER BY created_at DESC',
+      [id]
+    );
+    const [auditRows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM auditoria WHERE rendicion_id = ? ORDER BY timestamp DESC',
+      [id]
+    );
+
+    const summary = buildRendicionSummaries(rendicion, gastoRows.map(mapGastoRow));
 
     res.json({
       success: true,
       rendicion: {
         ...rendicion,
         ...summary,
-        auditoria
+        auditoria: auditRows.map(mapAuditoriaRow)
       }
     });
   } catch (err: any) {
@@ -122,25 +147,34 @@ export const getRendicionById = async (req: Request, res: Response): Promise<voi
 export const getRendicionByKey = async (req: Request, res: Response): Promise<void> => {
   try {
     const { idempotencyKey } = req.params;
-    const data = db.getData();
-    const rendicion = data.rendiciones.find((r) => r.idempotencyKey === idempotencyKey);
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM rendiciones WHERE idempotency_key = ? LIMIT 1',
+      [idempotencyKey]
+    );
 
-    if (!rendicion) {
+    if (rows.length === 0) {
       res.status(404).json({ success: false, error: 'Rendición no encontrada para idempotencyKey' });
       return;
     }
 
-    const summary = buildRendicionSummaries(rendicion, data.gastos);
-    const auditoria = data.auditoria
-      .filter((a) => a.rendicionId === rendicion.id)
-      .sort((a, b) => b.timestamp - a.timestamp);
+    const rendicion = mapRendicionRow(rows[0]);
+    const [gastoRows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM gastos WHERE rendicion_id = ? ORDER BY created_at DESC',
+      [rendicion.id]
+    );
+    const [auditRows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM auditoria WHERE rendicion_id = ? ORDER BY timestamp DESC',
+      [rendicion.id]
+    );
+
+    const summary = buildRendicionSummaries(rendicion, gastoRows.map(mapGastoRow));
 
     res.json({
       success: true,
       rendicion: {
         ...rendicion,
         ...summary,
-        auditoria
+        auditoria: auditRows.map(mapAuditoriaRow)
       }
     });
   } catch (err: any) {
@@ -155,7 +189,6 @@ export const createRendicion = async (req: Request, res: Response): Promise<void
       fechaInicio,
       fechaFin,
       centroCostoId,
-      centroCostoNombre,
       fondoInicial,
       estado,
       tecnicoNombre,
@@ -174,73 +207,92 @@ export const createRendicion = async (req: Request, res: Response): Promise<void
       return;
     }
 
-    const data = db.getData();
-
-    // Idempotencia: si ya existe una con la misma clave, devolverla
     if (idempotencyKey) {
-      const existing = data.rendiciones.find((r) => r.idempotencyKey === idempotencyKey);
-      if (existing) {
+      const [existingRows] = await pool.query<RowDataPacket[]>(
+        'SELECT * FROM rendiciones WHERE idempotency_key = ? LIMIT 1',
+        [idempotencyKey]
+      );
+      if (existingRows.length > 0) {
         res.status(200).json({
           success: true,
           mensaje: 'Rendición ya registrada (idempotente)',
-          rendicion: existing
+          rendicion: mapRendicionRow(existingRows[0])
         });
         return;
       }
     }
 
-    const centro = data.centrosCosto.find((c) => c.id === Number(centroCostoId));
-    const resolvedCentroId = centro ? centro.id : Number(centroCostoId);
-    const resolvedCentroNombre = centro ? centro.nombre : (centroCostoNombre || 'Hospital Asociado TEQMED');
-
-    if (!centro && !centroCostoNombre) {
+    const [ccRows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM centros_costo WHERE id = ? LIMIT 1',
+      [Number(centroCostoId)]
+    );
+    const centro = ccRows.length > 0 ? mapCentroCostoRow(ccRows[0]) : null;
+    if (!centro) {
       res.status(400).json({ success: false, error: 'Centro de costo no válido' });
       return;
     }
 
-    const nextId = data.rendiciones.length > 0
-      ? Math.max(...data.rendiciones.map((r) => r.id)) + 1
-      : 1;
-
     const user = req.user!;
     const now = Date.now();
     const estadoInicial: EstadoRendicion = estado ? normalizeEstadoRendicion(estado) : 'BORRADOR';
+    if (!puedeResolver(user.rol, estadoInicial)) {
+      res.status(403).json({ success: false, error: "El rol no puede asignar este estado" });
+      return;
+    }
+    const finalKey = idempotencyKey || `rend-${now}-${Math.floor(Math.random() * 100000)}`;
+    const resolvedFondo = Number(fondoInicial) || 0;
+
+    const [insertResult] = await pool.query<ResultSetHeader>(
+      `INSERT INTO rendiciones
+        (titulo, fecha_inicio, fecha_fin, tecnico_nombre, tecnico_rut, centro_costo_id, centro_costo_nombre, fondo_inicial, estado, idempotency_key, created_at, last_modified)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        String(titulo).trim(),
+        fechaInicio,
+        fechaFin,
+        user.rol === 'TECNICO' ? user.nombre : (tecnicoNombre || user.nombre),
+        user.rol === 'TECNICO' ? user.rut : (tecnicoRut || user.rut),
+        centro.id,
+        centro.nombre,
+        resolvedFondo,
+        estadoInicial,
+        finalKey,
+        now,
+        now
+      ]
+    );
+
+    const newId = insertResult.insertId;
+
+    await pool.query(
+      `INSERT INTO auditoria (rendicion_id, usuario_nombre, usuario_rut, accion, detalle, fecha_hora, timestamp)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        newId,
+        user.nombre,
+        user.rut,
+        'CREACION',
+        `Rendición creada en estado ${estadoInicial} con fondo asignado $${resolvedFondo}`,
+        new Date().toISOString(),
+        now
+      ]
+    );
 
     const nuevaRendicion: Rendicion = {
-      id: nextId,
+      id: newId,
       titulo: String(titulo).trim(),
       fechaInicio,
       fechaFin,
-      tecnicoNombre: tecnicoNombre || user.nombre,
-      tecnicoRut: tecnicoRut || user.rut,
-      centroCostoId: resolvedCentroId,
-      centroCostoNombre: resolvedCentroNombre,
-      fondoInicial: Number(fondoInicial) || 0,
+      tecnicoNombre: user.rol === 'TECNICO' ? user.nombre : (tecnicoNombre || user.nombre),
+      tecnicoRut: user.rol === 'TECNICO' ? user.rut : (tecnicoRut || user.rut),
+      centroCostoId: centro.id,
+      centroCostoNombre: centro.nombre,
+      fondoInicial: resolvedFondo,
       estado: estadoInicial,
-      idempotencyKey: idempotencyKey || `rend-${now}-${nextId}`,
+      idempotencyKey: finalKey,
       createdAt: now,
       lastModified: now
     };
-
-    data.rendiciones.push(nuevaRendicion);
-
-    const nextAuditId = data.auditoria.length > 0
-      ? Math.max(...data.auditoria.map((a) => a.id)) + 1
-      : 1;
-
-    const auditoria: Auditoria = {
-      id: nextAuditId,
-      rendicionId: nextId,
-      usuarioNombre: user.nombre,
-      usuarioRut: user.rut,
-      accion: 'CREACION',
-      detalle: `Rendición creada en estado ${estadoInicial} con fondo asignado $${nuevaRendicion.fondoInicial}`,
-      fechaHora: new Date().toISOString(),
-      timestamp: now
-    };
-    data.auditoria.push(auditoria);
-
-    db.save();
 
     res.status(201).json({
       success: true,
@@ -251,10 +303,6 @@ export const createRendicion = async (req: Request, res: Response): Promise<void
   }
 };
 
-/**
- * Endpoint Outbox Upsert por idempotencyKey:
- * Permite sincronizar inserciones y actualizaciones offline de forma atómica e idempotente.
- */
 export const syncRendicionOutbox = async (req: Request, res: Response): Promise<void> => {
   try {
     const {
@@ -262,11 +310,8 @@ export const syncRendicionOutbox = async (req: Request, res: Response): Promise<
       fechaInicio,
       fechaFin,
       centroCostoId,
-      centroCostoNombre,
       fondoInicial,
       estado,
-      tecnicoNombre,
-      tecnicoRut,
       firmaSupervisorBase64,
       observacionJefatura,
       idempotencyKey: bodyKey
@@ -278,58 +323,92 @@ export const syncRendicionOutbox = async (req: Request, res: Response): Promise<
       return;
     }
 
-    const data = db.getData();
-    const user = req.user!;
-    const now = Date.now();
-    const existing = data.rendiciones.find((r) => r.idempotencyKey === idempotencyKey);
+    const [existingRows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM rendiciones WHERE idempotency_key = ? LIMIT 1',
+      [idempotencyKey]
+    );
 
-    if (existing) {
-      const prevEstado = existing.estado;
-      if (titulo) existing.titulo = String(titulo).trim();
-      if (fechaInicio) existing.fechaInicio = fechaInicio;
-      if (fechaFin) existing.fechaFin = fechaFin;
-      if (centroCostoId !== undefined) {
-        const centro = data.centrosCosto.find((c) => c.id === Number(centroCostoId));
-        existing.centroCostoId = centro ? centro.id : Number(centroCostoId);
-        existing.centroCostoNombre = centro ? centro.nombre : (centroCostoNombre || existing.centroCostoNombre);
-      }
-      if (fondoInicial !== undefined) existing.fondoInicial = Number(fondoInicial) || 0;
-      if (firmaSupervisorBase64) existing.firmaSupervisorBase64 = firmaSupervisorBase64;
-      if (observacionJefatura !== undefined) existing.observacionJefatura = observacionJefatura;
-
-      if (estado) {
-        const normEstado = normalizeEstadoRendicion(estado);
-        if (normEstado !== prevEstado) {
-          existing.estado = normEstado;
-          const nextAuditId = data.auditoria.length > 0
-            ? Math.max(...data.auditoria.map((a) => a.id)) + 1
-            : 1;
-          data.auditoria.push({
-            id: nextAuditId,
-            rendicionId: existing.id,
-            usuarioNombre: user.nombre,
-            usuarioRut: user.rut,
-            accion: `SYNC_ESTADO_${normEstado}`,
-            detalle: `Sincronización Outbox: estado actualizado de ${prevEstado} a ${normEstado}`,
-            fechaHora: new Date().toISOString(),
-            timestamp: now
-          });
-        }
-      }
-
-      existing.lastModified = now;
-      db.save();
-
-      res.json({
-        success: true,
-        mensaje: 'Rendición sincronizada (actualizada)',
-        rendicion: existing
-      });
+    if (existingRows.length === 0) {
+      await createRendicion(req, res);
       return;
     }
 
-    // Si no existe, delegar en creación
-    await createRendicion(req, res);
+    const existing = mapRendicionRow(existingRows[0]);
+    const user = req.user!;
+    const now = Date.now();
+    const prevEstado = existing.estado;
+
+    const newTitulo = titulo ? String(titulo).trim() : existing.titulo;
+    const newFechaInicio = fechaInicio || existing.fechaInicio;
+    const newFechaFin = fechaFin || existing.fechaFin;
+    if (newFechaFin < newFechaInicio) {
+      res.status(400).json({ success: false, error: 'La fecha final no puede ser anterior al inicio' });
+      return;
+    }
+    let newCentroId = existing.centroCostoId;
+    let newCentroNombre = existing.centroCostoNombre;
+
+    if (centroCostoId !== undefined) {
+      const [ccRows] = await pool.query<RowDataPacket[]>(
+        'SELECT * FROM centros_costo WHERE id = ? LIMIT 1',
+        [Number(centroCostoId)]
+      );
+      if (ccRows.length > 0) {
+        const cc = mapCentroCostoRow(ccRows[0]);
+        newCentroId = cc.id;
+        newCentroNombre = cc.nombre;
+      } else {
+        res.status(400).json({ success: false, error: 'Centro de costo no válido' });
+        return;
+      }
+    }
+
+    const newFondo = fondoInicial !== undefined ? (Number(fondoInicial) || 0) : existing.fondoInicial;
+    const newFirma = (user.rol === 'SUPERVISOR' && firmaSupervisorBase64) || existing.firmaSupervisorBase64 || null;
+    const newObs = observacionJefatura !== undefined ? observacionJefatura : (existing.observacionJefatura || null);
+    const newEstado = estado ? normalizeEstadoRendicion(estado) : existing.estado;
+    if (newEstado !== prevEstado && !puedeResolver(user.rol, newEstado)) {
+      res.status(403).json({ success: false, error: "El rol no puede asignar este estado" });
+      return;
+    }
+
+    await pool.query(
+      `UPDATE rendiciones
+       SET titulo = ?, fecha_inicio = ?, fecha_fin = ?, centro_costo_id = ?, centro_costo_nombre = ?,
+           fondo_inicial = ?, estado = ?, firma_supervisor_base64 = ?, observacion_jefatura = ?, last_modified = ?
+       WHERE id = ?`,
+      [
+        newTitulo, newFechaInicio, newFechaFin, newCentroId, newCentroNombre,
+        newFondo, newEstado, newFirma, newObs, now, existing.id
+      ]
+    );
+
+    if (newEstado !== prevEstado) {
+      await pool.query(
+        `INSERT INTO auditoria (rendicion_id, usuario_nombre, usuario_rut, accion, detalle, fecha_hora, timestamp)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          existing.id,
+          user.nombre,
+          user.rut,
+          `SYNC_ESTADO_${newEstado}`,
+          `Sincronización Outbox: estado actualizado de ${prevEstado} a ${newEstado}`,
+          new Date().toISOString(),
+          now
+        ]
+      );
+    }
+
+    const [updatedRows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM rendiciones WHERE id = ? LIMIT 1',
+      [existing.id]
+    );
+
+    res.json({
+      success: true,
+      mensaje: 'Rendición sincronizada (actualizada)',
+      rendicion: mapRendicionRow(updatedRows[0])
+    });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -338,13 +417,17 @@ export const syncRendicionOutbox = async (req: Request, res: Response): Promise<
 export const updateRendicion = async (req: Request, res: Response): Promise<void> => {
   try {
     const id = parseInt(req.params.id, 10);
-    const data = db.getData();
-    const rendicion = data.rendiciones.find((r) => r.id === id);
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM rendiciones WHERE id = ? LIMIT 1',
+      [id]
+    );
 
-    if (!rendicion) {
+    if (rows.length === 0) {
       res.status(404).json({ success: false, error: 'Rendición no encontrada' });
       return;
     }
+
+    const rendicion = mapRendicionRow(rows[0]);
 
     if (rendicion.estado !== 'BORRADOR' && rendicion.estado !== 'OBSERVADA') {
       res.status(400).json({
@@ -355,23 +438,48 @@ export const updateRendicion = async (req: Request, res: Response): Promise<void
     }
 
     const { titulo, fechaInicio, fechaFin, centroCostoId, fondoInicial } = req.body;
-    if (titulo !== undefined) rendicion.titulo = String(titulo).trim();
-    if (fechaInicio !== undefined) rendicion.fechaInicio = fechaInicio;
-    if (fechaFin !== undefined) rendicion.fechaFin = fechaFin;
-    if (fondoInicial !== undefined) rendicion.fondoInicial = Number(fondoInicial) || 0;
+    const newTitulo = titulo !== undefined ? String(titulo).trim() : rendicion.titulo;
+    const newFechaInicio = fechaInicio !== undefined ? fechaInicio : rendicion.fechaInicio;
+    const newFechaFin = fechaFin !== undefined ? fechaFin : rendicion.fechaFin;
+    if (newFechaFin < newFechaInicio) {
+      res.status(400).json({ success: false, error: 'La fecha final no puede ser anterior al inicio' });
+      return;
+    }
+    const newFondo = fondoInicial !== undefined ? (Number(fondoInicial) || 0) : rendicion.fondoInicial;
+    let newCentroId = rendicion.centroCostoId;
+    let newCentroNombre = rendicion.centroCostoNombre;
+
     if (centroCostoId !== undefined) {
-      const centro = data.centrosCosto.find((c) => c.id === Number(centroCostoId));
-      if (centro) {
-        rendicion.centroCostoId = centro.id;
-        rendicion.centroCostoNombre = centro.nombre;
+      const [ccRows] = await pool.query<RowDataPacket[]>(
+        'SELECT * FROM centros_costo WHERE id = ? LIMIT 1',
+        [Number(centroCostoId)]
+      );
+      if (ccRows.length > 0) {
+        const cc = mapCentroCostoRow(ccRows[0]);
+        newCentroId = cc.id;
+        newCentroNombre = cc.nombre;
+      } else {
+        res.status(400).json({ success: false, error: 'Centro de costo no válido' });
+        return;
       }
     }
-    rendicion.lastModified = Date.now();
-    db.save();
+
+    const now = Date.now();
+    await pool.query(
+      `UPDATE rendiciones
+       SET titulo = ?, fecha_inicio = ?, fecha_fin = ?, centro_costo_id = ?, centro_costo_nombre = ?, fondo_inicial = ?, last_modified = ?
+       WHERE id = ?`,
+      [newTitulo, newFechaInicio, newFechaFin, newCentroId, newCentroNombre, newFondo, now, id]
+    );
+
+    const [updatedRows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM rendiciones WHERE id = ? LIMIT 1',
+      [id]
+    );
 
     res.json({
       success: true,
-      rendicion
+      rendicion: mapRendicionRow(updatedRows[0])
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -391,72 +499,59 @@ export const updateEstado = async (req: Request, res: Response): Promise<void> =
       return;
     }
 
-    const data = db.getData();
-    const rendicion = data.rendiciones.find((r) => r.id === id);
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM rendiciones WHERE id = ? LIMIT 1',
+      [id]
+    );
 
-    if (!rendicion) {
+    if (rows.length === 0) {
       res.status(404).json({ success: false, error: 'Rendición no encontrada' });
       return;
     }
 
+    const rendicion = mapRendicionRow(rows[0]);
     const user = req.user!;
     const estadoAnterior = rendicion.estado;
-
-    // Reglas RBAC de transición de estado
-    if (nuevoEstado === 'ENVIADA') {
-      if (user.rol !== 'TECNICO' && user.rol !== 'SUPERVISOR') {
-        res.status(403).json({ success: false, error: 'Solo el técnico o supervisor puede enviar a revisión' });
-        return;
-      }
-    } else if (
-      nuevoEstado === 'APROBADA_JEFATURA' ||
-      (nuevoEstado === 'OBSERVADA' && user.rol === 'SUPERVISOR') ||
-      (nuevoEstado === 'RECHAZADA' && user.rol === 'SUPERVISOR')
-    ) {
-      if (user.rol !== 'SUPERVISOR') {
-        res.status(403).json({ success: false, error: 'Solo la jefatura/supervisor puede resolver en esta etapa' });
-        return;
-      }
-      if (nuevoEstado === 'APROBADA_JEFATURA' && firmaSupervisorBase64) {
-        rendicion.firmaSupervisorBase64 = firmaSupervisorBase64;
-      }
-    } else if (nuevoEstado === 'APROBADA_FINANZAS' || nuevoEstado === 'REEMBOLSADA') {
-      if (user.rol !== 'FINANZAS') {
-        res.status(403).json({ success: false, error: 'Solo finanzas puede aprobar contablemente o reembolsar' });
-        return;
-      }
-    } else if (nuevoEstado === 'RECHAZADA' && user.rol !== 'SUPERVISOR' && user.rol !== 'FINANZAS') {
-      res.status(403).json({ success: false, error: 'Solo jefatura o finanzas puede rechazar una rendición' });
+    if (nuevoEstado !== estadoAnterior && !puedeResolver(user.rol, nuevoEstado)) {
+      res.status(403).json({ success: false, error: 'El rol no puede asignar este estado' });
       return;
     }
+    const newFirma = user.rol === 'SUPERVISOR' && nuevoEstado === 'APROBADA_JEFATURA' && firmaSupervisorBase64
+      ? firmaSupervisorBase64 : (rendicion.firmaSupervisorBase64 || null);
 
-    rendicion.estado = nuevoEstado as EstadoRendicion;
-    if (observacion) {
-      rendicion.observacionJefatura = observacion;
-    }
-    rendicion.lastModified = Date.now();
+    const newObs = observacion ? observacion : (rendicion.observacionJefatura || null);
+    const now = Date.now();
 
-    const nextAuditId = data.auditoria.length > 0
-      ? Math.max(...data.auditoria.map((a) => a.id)) + 1
-      : 1;
+    await pool.query(
+      `UPDATE rendiciones
+       SET estado = ?, firma_supervisor_base64 = ?, observacion_jefatura = ?, last_modified = ?
+       WHERE id = ?`,
+      [nuevoEstado, newFirma, newObs, now, id]
+    );
 
-    data.auditoria.push({
-      id: nextAuditId,
-      rendicionId: id,
-      usuarioNombre: user.nombre,
-      usuarioRut: user.rut,
-      accion: `CAMBIO_ESTADO_${nuevoEstado}`,
-      detalle: `Estado cambió de ${estadoAnterior} a ${nuevoEstado}${observacion ? ` - Obs: ${observacion}` : ''}`,
-      fechaHora: new Date().toISOString(),
-      timestamp: Date.now()
-    });
+    await pool.query(
+      `INSERT INTO auditoria (rendicion_id, usuario_nombre, usuario_rut, accion, detalle, fecha_hora, timestamp)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        user.nombre,
+        user.rut,
+        `CAMBIO_ESTADO_${nuevoEstado}`,
+        `Estado cambió de ${estadoAnterior} a ${nuevoEstado}${observacion ? ` - Obs: ${observacion}` : ''}`,
+        new Date().toISOString(),
+        now
+      ]
+    );
 
-    db.save();
+    const [updatedRows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM rendiciones WHERE id = ? LIMIT 1',
+      [id]
+    );
 
     res.json({
       success: true,
       mensaje: `Rendición actualizada a ${nuevoEstado}`,
-      rendicion
+      rendicion: mapRendicionRow(updatedRows[0])
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -466,20 +561,23 @@ export const updateEstado = async (req: Request, res: Response): Promise<void> =
 export const getAuditoriaByRendicion = async (req: Request, res: Response): Promise<void> => {
   try {
     const id = parseInt(req.params.id, 10);
-    const data = db.getData();
-    const rendicion = data.rendiciones.find((r) => r.id === id);
-    if (!rendicion) {
+    const [rendRows] = await pool.query<RowDataPacket[]>(
+      'SELECT id FROM rendiciones WHERE id = ? LIMIT 1',
+      [id]
+    );
+    if (rendRows.length === 0) {
       res.status(404).json({ success: false, error: 'Rendición no encontrada' });
       return;
     }
 
-    const auditoria = data.auditoria
-      .filter((a) => a.rendicionId === id)
-      .sort((a, b) => b.timestamp - a.timestamp);
+    const [auditRows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM auditoria WHERE rendicion_id = ? ORDER BY timestamp DESC',
+      [id]
+    );
 
     res.json({
       success: true,
-      auditoria
+      auditoria: auditRows.map(mapAuditoriaRow)
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -489,15 +587,17 @@ export const getAuditoriaByRendicion = async (req: Request, res: Response): Prom
 export const deleteRendicion = async (req: Request, res: Response): Promise<void> => {
   try {
     const id = parseInt(req.params.id, 10);
-    const data = db.getData();
-    const index = data.rendiciones.findIndex((r) => r.id === id);
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM rendiciones WHERE id = ? LIMIT 1',
+      [id]
+    );
 
-    if (index === -1) {
+    if (rows.length === 0) {
       res.status(404).json({ success: false, error: 'Rendición no encontrada' });
       return;
     }
 
-    const rendicion = data.rendiciones[index];
+    const rendicion = mapRendicionRow(rows[0]);
     if (rendicion.estado !== 'BORRADOR') {
       res.status(400).json({
         success: false,
@@ -506,11 +606,7 @@ export const deleteRendicion = async (req: Request, res: Response): Promise<void
       return;
     }
 
-    data.gastos = data.gastos.filter((g) => g.rendicionId !== id);
-    data.auditoria = data.auditoria.filter((a) => a.rendicionId !== id);
-    data.rendiciones.splice(index, 1);
-
-    db.save();
+    await pool.query('DELETE FROM rendiciones WHERE id = ?', [id]);
 
     res.json({ success: true, message: 'Rendición eliminada con éxito' });
   } catch (err: any) {

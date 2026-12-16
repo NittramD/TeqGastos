@@ -13,6 +13,9 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkRequest
 import androidx.work.WorkerParameters
+import com.example.teqgastos.data.datastore.UserPreferences
+import com.example.teqgastos.data.security.TokenManager
+import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
 
 /**
@@ -25,6 +28,11 @@ class SyncWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
+        // El inicio de sesión volverá a activar la cola. Evitar reintentos sin una cuenta activa.
+        if (TokenManager.getInstance(applicationContext).getAccessToken().isNullOrBlank() ||
+            UserPreferences(applicationContext).offlineSimulationFlow.first()) {
+            return Result.success()
+        }
         Log.d(TAG, "SyncWorker ejecutando sincronización mediante SyncEngine (Intento #$runAttemptCount)...")
         val syncEngine = SyncEngine.getInstance(applicationContext)
 

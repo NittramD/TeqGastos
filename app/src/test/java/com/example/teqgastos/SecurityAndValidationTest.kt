@@ -1,6 +1,9 @@
 package com.example.teqgastos
 
+import androidx.compose.ui.text.AnnotatedString
 import com.example.teqgastos.ui.components.RutValidator
+import com.example.teqgastos.ui.components.RutVisualTransformation
+import com.example.teqgastos.ui.components.rutEditable
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
@@ -10,6 +13,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SecurityAndValidationTest {
+
+    @Test
+    fun editarRutConservaElCursorAlAgregarSeparadores() {
+        val rut = " 12.345.678-5 ".rutEditable()
+        assertEquals("123456785", rut)
+        for (fin in 0..rut.length) {
+            val entrada = rut.take(fin)
+            val campo = RutVisualTransformation.filter(AnnotatedString(entrada))
+            assertEquals(RutValidator.formatRut(entrada), campo.text.text)
+            val cursor = campo.offsetMapping
+            assertEquals(campo.text.length, cursor.originalToTransformed(fin))
+            for (pos in 0..fin) {
+                assertEquals(pos, cursor.transformedToOriginal(cursor.originalToTransformed(pos)))
+            }
+        }
+    }
 
     @Test
     fun testValidRutModulo11() {

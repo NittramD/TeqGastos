@@ -3,6 +3,7 @@ package com.example.teqgastos.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.teqgastos.data.datastore.UserSession
 import com.example.teqgastos.data.local.entity.CentroCostoEntity
 import com.example.teqgastos.data.local.entity.GastoEntity
 import com.example.teqgastos.data.local.entity.RendicionConGastos
@@ -12,6 +13,7 @@ import com.example.teqgastos.model.EstadoGasto
 import com.example.teqgastos.model.EstadoRendicion
 import com.example.teqgastos.model.FormaPago
 import com.example.teqgastos.model.TrasladoTeqRuta
+import com.example.teqgastos.model.UserRole
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -26,17 +28,22 @@ typealias TrasladoTeqRuta = com.example.teqgastos.model.TrasladoTeqRuta
 
 class TecnicoViewModel(private val repository: TeqGastosRepository) : ViewModel() {
 
-    val rendiciones: StateFlow<List<RendicionEntity>> = repository.getAllRendiciones().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
+    val bandeja = repository.bandeja(UserRole.TECNICO)
 
     val centrosCosto: StateFlow<List<CentroCostoEntity>> = repository.getCentrosCosto().stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
     )
+
+    val userSession: StateFlow<UserSession> = repository.userSessionFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = UserSession("Colaborador TEQMED", "", UserRole.TECNICO)
+    )
+
+    private val _isLoadingCatalogos = MutableStateFlow(false)
+    val isLoadingCatalogos: StateFlow<Boolean> = _isLoadingCatalogos.asStateFlow()
 
     // Estado reactivo de persistencia y sincronización (Fase 2)
     val syncState: StateFlow<com.example.teqgastos.sync.SyncEngineState> = repository.syncStateFlow
@@ -53,6 +60,28 @@ class TecnicoViewModel(private val repository: TeqGastosRepository) : ViewModel(
 
     fun clearUiMessage() {
         _uiMessage.value = null
+    }
+
+    /**
+     * Consulta en vivo `/api/v1/catalogos/centros-costo` y `/api/v1/catalogos/categorias`
+     * para poblar el combo box de Centros de Costo directamente desde la API REST.
+     */
+    fun refrescarCatalogosDesdeApi() {
+        viewModelScope.launch {
+            _isLoadingCatalogos.value = true
+            try {
+                repository.sincronizarCatalogosDesdeApi()
+            } finally {
+                _isLoadingCatalogos.value = false
+            }
+        }
+    }
+
+    /**
+     * Sincroniza silenciosamente al entrar a la vista del técnico para reflejar el estado real de la API.
+     */
+    fun refrescarEnSegundoPlano() {
+        repository.dispararSincronizacionAutomatica()
     }
 
     fun loadRendicionDetalle(rendicionId: Long) {
@@ -85,20 +114,23 @@ class TecnicoViewModel(private val repository: TeqGastosRepository) : ViewModel(
         _isCreating.value = true
         viewModelScope.launch {
             try {
-            val id = repository.createRendicion(
-                RendicionEntity(
-                    titulo = titulo.trim(),
-                    fechaInicio = fechaInicio.trim(),
-                    fechaFin = fechaFin.trim(),
-                    tecnicoNombre = tecnicoNombre,
-                    tecnicoRut = tecnicoRut,
-                    centroCostoId = centroCostoId,
-                    centroCostoNombre = centroCostoNombre,
-                    fondoInicial = fondoInicial,
-                    estado = EstadoRendicion.BORRADOR
+                val activeSession = repository.getActiveUserSession()
+                val resolvedNombre = tecnicoNombre.trim().ifBlank { activeSession.nombre }
+                val resolvedRut = tecnicoRut.trim().ifBlank { activeSession.rut }
+                val id = repository.createRendicion(
+                    RendicionEntity(
+                        titulo = titulo.trim(),
+                        fechaInicio = fechaInicio.trim(),
+                        fechaFin = fechaFin.trim(),
+                        tecnicoNombre = resolvedNombre,
+                        tecnicoRut = resolvedRut,
+                        centroCostoId = centroCostoId,
+                        centroCostoNombre = centroCostoNombre,
+                        fondoInicial = fondoInicial,
+                        estado = EstadoRendicion.BORRADOR
+                    )
                 )
-            )
-            onSuccess(id)
+                onSuccess(id)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -1,5 +1,6 @@
 package com.example.teqgastos.ui.screens.supervisor
 
+import android.util.Log
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,10 +20,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Warning
@@ -36,6 +37,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -52,6 +54,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,19 +64,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.teqgastos.data.local.entity.GastoEntity
+import com.example.teqgastos.data.repository.PaginaLista
+import com.example.teqgastos.model.EstadoGasto
 import com.example.teqgastos.ui.components.EstadoGastoBadge
 import com.example.teqgastos.ui.components.EstadoRendicionBadge
-import com.example.teqgastos.ui.components.GlassmorphicButton
 import com.example.teqgastos.ui.components.NielsenHelpDialog
 import com.example.teqgastos.ui.components.SignatureDialog
+import com.example.teqgastos.ui.components.TeqButton
 import com.example.teqgastos.ui.components.TeqConfirmationDialog
 import com.example.teqgastos.ui.components.formatClp
-import com.example.teqgastos.ui.theme.TeqPrimary
-import com.example.teqgastos.ui.theme.TeqSuccess
+import com.example.teqgastos.ui.screens.NavegacionPagina
+import com.example.teqgastos.ui.screens.SelectorBandeja
 import com.example.teqgastos.ui.theme.TeqWarning
 import com.example.teqgastos.ui.viewmodel.SupervisorViewModel
 import java.io.File
-import android.util.Log
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,7 +92,8 @@ fun RevisionRendicionScreen(
     }
 
     val rendicionConGastos by viewModel.currentRendicion.collectAsState()
-    val auditoriaList by viewModel.getAuditoriaFlow(rendicionId).collectAsState(initial = emptyList())
+    val userSession by viewModel.userSession.collectAsState()
+    val auditoriaList by remember(viewModel, rendicionId) { viewModel.getAuditoriaFlow(rendicionId) }.collectAsState(initial = emptyList())
     val snackbarHostState = remember { SnackbarHostState() }
     val uiMessage by viewModel.uiMessage.collectAsState()
     val context = LocalContext.current
@@ -117,8 +122,8 @@ fun RevisionRendicionScreen(
         SignatureDialog(
             titulo = "Firma de Aprobación de Jefatura",
             subtitulo = "Estampe su rúbrica digital manuscrita para autorizar formalmente la rendición médica '${rItem.rendicion.titulo}' por ${rItem.totalRendidoClp.formatClp()} y derivarla a Finanzas.",
-            nombreFirmante = "Dra. Marcela Fuentes",
-            rutFirmante = "12.839.210-4",
+            nombreFirmante = userSession.nombre,
+            rutFirmante = userSession.rut,
             onDismissRequest = { showSignatureDialog = false },
             onSignatureConfirmed = { _, signatureFile ->
                 showSignatureDialog = false
@@ -156,7 +161,7 @@ fun RevisionRendicionScreen(
     if (rendicionConGastos == null) {
         Scaffold { padding ->
             Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = TeqPrimary)
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
         }
         return
@@ -164,6 +169,13 @@ fun RevisionRendicionScreen(
 
     val item = rendicionConGastos!!
     val r = item.rendicion
+    var estado by rememberSaveable(rendicionId) { mutableStateOf<EstadoGasto?>(null) }
+    var indice by rememberSaveable(rendicionId, estado) { mutableStateOf(0) }
+    val gastos = remember(item.gastos, estado) {
+        item.gastos.filter { estado == null || it.estadoGasto == estado }.sortedByDescending { it.id }
+    }
+    val pagina = PaginaLista.deLista(gastos, indice)
+    LaunchedEffect(pagina.indice) { indice = pagina.indice }
 
     // Diálogo de Auditoría / Bitácora Inalterable
     if (mostrarModalAuditoria) {
@@ -181,7 +193,7 @@ fun RevisionRendicionScreen(
                                     text = "${registro.fechaHora} · ${registro.accion}",
                                     fontWeight = FontWeight.Bold,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = TeqPrimary
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
                                     text = "${registro.usuarioNombre} (${registro.usuarioRut})",
@@ -318,10 +330,10 @@ fun RevisionRendicionScreen(
                 },
                 actions = {
                     IconButton(onClick = { showHelpDialog = true }) {
-                        Icon(Icons.Default.HelpOutline, contentDescription = "Ayuda y Políticas", tint = TeqPrimary)
+                        Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = "Ayuda y Políticas", tint = MaterialTheme.colorScheme.primary)
                     }
                     IconButton(onClick = { mostrarModalAuditoria = true }) {
-                        Icon(Icons.Default.History, contentDescription = "Bitácora de Auditoría", tint = TeqPrimary)
+                        Icon(Icons.Default.History, contentDescription = "Bitácora de Auditoría", tint = MaterialTheme.colorScheme.primary)
                     }
                     EstadoRendicionBadge(estado = r.estado, modifier = Modifier.padding(end = 12.dp))
                 },
@@ -336,15 +348,14 @@ fun RevisionRendicionScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Monto Total", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
-                        Text(item.totalRendidoClp.formatClp(), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge, color = TeqPrimary)
+                        Text(item.totalRendidoClp.formatClp(), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
                     }
-                    GlassmorphicButton(
+                    TeqButton(
                         onClick = { showSignatureDialog = true },
-                        cornerRadius = 14.dp
                     ) {
-                        Icon(Icons.Default.Check, contentDescription = null, tint = Color.White)
+                        Icon(Icons.Default.Check, contentDescription = null, tint = LocalContentColor.current)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Aprobar Rendición", fontWeight = FontWeight.Bold, color = Color.White)
+                        Text("Aprobar Rendición", fontWeight = FontWeight.Bold, color = LocalContentColor.current)
                     }
                 }
             }
@@ -355,7 +366,16 @@ fun RevisionRendicionScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            items(item.gastos, key = { it.id }) { gasto ->
+            item {
+                SelectorBandeja(estado?.label ?: "Todos los gastos", estado != null,
+                    listOf(null) + EstadoGasto.entries, { it?.label ?: "Todos los gastos" }) { estado = it }
+            }
+            if (pagina.total > 0) {
+                item { NavegacionPagina(pagina) { indice = it } }
+            } else {
+                item { Text(if (estado == null) "Sin gastos registrados" else "Sin gastos en este estado") }
+            }
+            items(pagina.filas, key = { it.id }) { gasto ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
@@ -388,19 +408,19 @@ fun RevisionRendicionScreen(
                             text = gasto.montoClp.formatClp(),
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.titleMedium,
-                            color = TeqPrimary
+                            color = MaterialTheme.colorScheme.primary
                         )
 
                         if (!gasto.justificacionTope.isNullOrBlank()) {
                             Spacer(modifier = Modifier.height(6.dp))
                             Surface(
-                                color = Color(0xFFFFEDD5),
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(8.dp)) {
-                                    Text("Justificación de exceso de tope:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color(0xFF9A3412))
-                                    Text(gasto.justificacionTope, style = MaterialTheme.typography.bodySmall, color = Color(0xFF9A3412))
+                                    Text("Justificación de exceso de tope:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                                    Text(gasto.justificacionTope, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onTertiaryContainer)
                                 }
                             }
                         }
@@ -416,9 +436,9 @@ fun RevisionRendicionScreen(
                                     modifier = Modifier.clickable { onNavigateToVisorFoto(gasto.id) },
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Default.Visibility, contentDescription = null, tint = TeqPrimary, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.Visibility, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Auditar Comprobante", style = MaterialTheme.typography.labelMedium, color = TeqPrimary, fontWeight = FontWeight.Bold)
+                                    Text("Auditar Comprobante", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                                 }
                             } else {
                                 Text("Sin imagen", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
@@ -429,7 +449,7 @@ fun RevisionRendicionScreen(
                                     onClick = { viewModel.aprobarGasto(gasto.id) },
                                     modifier = Modifier.size(36.dp)
                                 ) {
-                                    Icon(Icons.Default.Check, contentDescription = "Aprobar Gasto", tint = TeqSuccess)
+                                    Icon(Icons.Default.Check, contentDescription = "Aprobar Gasto", tint = MaterialTheme.colorScheme.primary)
                                 }
                                 IconButton(
                                     onClick = {
@@ -438,7 +458,7 @@ fun RevisionRendicionScreen(
                                     },
                                     modifier = Modifier.size(36.dp)
                                 ) {
-                                    Icon(Icons.Default.Warning, contentDescription = "Observar Gasto", tint = TeqWarning)
+                                    Icon(Icons.Default.Warning, contentDescription = "Observar Gasto", tint = MaterialTheme.colorScheme.tertiary)
                                 }
                                 IconButton(
                                     onClick = { viewModel.rechazarGasto(gasto.id, "Rechazado por Jefatura") },

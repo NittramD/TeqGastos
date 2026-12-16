@@ -14,4 +14,7 @@ interface AuditoriaDao {
 
     @Query("SELECT * FROM auditoria_rendicion WHERE rendicionId = :rendicionId ORDER BY timestamp DESC")
     fun getAuditoriaByRendicionFlow(rendicionId: Long): Flow<List<AuditoriaEntity>>
+
+    @Query("SELECT COUNT(*) FROM auditoria_rendicion WHERE rendicionId = :rendicionId AND accion = :accion AND timestamp = :timestamp")
+    suspend fun existsAuditoria(rendicionId: Long, accion: String, timestamp: Long): Int
 }

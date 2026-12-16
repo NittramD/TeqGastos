@@ -5,6 +5,11 @@ import android.net.Uri
 import android.util.Log
 import androidx.room.withTransaction
 import com.example.teqgastos.data.datastore.UserPreferences
+import com.example.teqgastos.data.datastore.UserSession
+import com.example.teqgastos.data.remote.api.TeqGastosApiService
+import com.example.teqgastos.data.security.PasswordHasher
+import com.example.teqgastos.model.UserRole
+import kotlinx.coroutines.CancellationException
 import com.example.teqgastos.data.local.AppDatabase
 import com.example.teqgastos.data.remote.IndicadoresService
 import com.example.teqgastos.data.remote.RetrofitClient
@@ -59,6 +64,7 @@ class SyncEngine private constructor(private val context: Context) {
     private val gastoDao = db.gastoDao()
     private val rendicionDao = db.rendicionDao()
     private val catalogDao = db.catalogDao()
+    private val auditoriaDao = db.auditoriaDao()
     private val userPreferences = UserPreferences(context)
     private val tokenManager = TokenManager.getInstance(context)
 
@@ -66,6 +72,53 @@ class SyncEngine private constructor(private val context: Context) {
     val syncState: StateFlow<SyncEngineState> = _syncState.asStateFlow()
 
     private val syncMutex = Mutex()
+    private val catalogMutex = Mutex()
+
+    /**
+     * Descarga directamente desde la API REST los catálogos maestros que alimentan los combo boxes
+     * (`/api/v1/catalogos/centros-costo` y `/api/v1/catalogos/categorias`) y reemplaza de forma
+     * atómica la caché local en Room para reflejar altas, ediciones y eliminaciones en MySQL.
+     */
+    suspend fun sincronizarCatalogos(): Result<Int> = withContext(Dispatchers.IO) {
+        catalogMutex.withLock {
+            try {
+                val isOfflineSimulated = userPreferences.offlineSimulationFlow.first()
+                if (isOfflineSimulated) {
+                    return@withLock Result.failure(
+                        IllegalStateException("Modo Simulación Offline activo: no se consultan catálogos remotos.")
+                    )
+                }
+
+                val configuredUrl = userPreferences.apiBaseUrlFlow.first()
+                RetrofitClient.setBaseUrl(configuredUrl)
+
+                val api = RetrofitClient.publicApiService
+                val ccRes = api.getCentrosCosto()
+                val catRes = api.getCategoriasGasto()
+
+                if (!ccRes.isSuccessful || !catRes.isSuccessful) {
+                    return@withLock Result.failure(
+                        IllegalStateException("HTTP ${ccRes.code()}/${catRes.code()} al consultar catálogos de la API")
+                    )
+                }
+
+                val centros = ccRes.body()?.takeIf { it.success }?.centrosCosto?.map { it.toEntity() }
+                    ?: error("Respuesta de centros de costo incompleta")
+                val categorias = catRes.body()?.takeIf { it.success }?.categorias?.map { it.toEntity() }
+                    ?: error("Respuesta de categorías incompleta")
+                db.withTransaction {
+                    catalogDao.replaceCentrosCosto(centros)
+                    catalogDao.replaceCategorias(categorias)
+                }
+
+                Result.success(centros.size + categorias.size)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Log.w(TAG, "No fue posible refrescar catálogos desde la API: ${e.message}")
+                Result.failure(e)
+            }
+        }
+    }
 
     /**
      * Ejecuta el ciclo completo de sincronización contra la API REST:
@@ -95,145 +148,114 @@ class SyncEngine private constructor(private val context: Context) {
                 var sincronizadosGastos = 0
                 var eliminadosGastos = 0
                 var sincronizadasRendiciones = 0
-                var descargadosRemotos = 0
                 var indicadoresOk = false
 
-                // 1. Verificar disponibilidad real del servidor API REST
-                val backendOnline = try {
-                    val healthRes = RetrofitClient.publicApiService.getHealth()
-                    healthRes.isSuccessful && healthRes.body()?.status == "online"
-                } catch (e: Exception) {
-                    Log.w(TAG, "Servidor API REST no alcanzable en ${RetrofitClient.getCurrentBaseUrl()}: ${e.message}")
-                    false
+                val healthRes = try {
+                    RetrofitClient.publicApiService.getHealth()
+                } catch (error: java.io.IOException) {
+                    throw IllegalStateException("No se pudo conectar con el servidor. Los cambios siguen en el dispositivo.", error)
                 }
-
+                check(healthRes.isSuccessful && healthRes.body()?.status == "online") {
+                    "El servidor no está disponible. Los cambios siguen en el dispositivo."
+                }
+                val session = userPreferences.userSessionFlow.first()
+                ensureValidBackendJwt(session)
+                val api = RetrofitClient.getTeqGastosApiService(tokenManager)
                 val rendicionesPendientes = rendicionDao.getRendicionesPendientes()
+                    .filter { session.puedeSincronizar(it.tecnicoRut) }
                 val gastosPendientes = gastoDao.getGastosPendientes()
-                val totalSteps = (rendicionesPendientes.size + gastosPendientes.size + 3).coerceAtLeast(1)
+                val totalSteps = rendicionesPendientes.size + gastosPendientes.size + 1
                 var currentStep = 0
+                var fallos = 0
 
-                if (backendOnline) {
-                    ensureValidBackendJwt()
-                    val api = RetrofitClient.getTeqGastosApiService(tokenManager)
-
-                    // 2. Push Outbox de Rendiciones pendientes
-                    for (rendicion in rendicionesPendientes) {
-                        currentStep++
-                        _syncState.value = SyncEngineState.Syncing(
-                            item = "Rendición: ${rendicion.titulo}",
-                            progress = currentStep.toFloat() / totalSteps.toFloat()
-                        )
-
-                        try {
-                            val res = api.syncRendicionOutbox(
-                                idempotencyKey = rendicion.idempotencyKey,
-                                request = rendicion.toSyncRequest()
-                            )
-                            if (res.isSuccessful) {
-                                rendicionDao.updateSyncStatus(
-                                    id = rendicion.id,
-                                    syncStatus = SyncStatus.SYNCED,
-                                    lastModified = System.currentTimeMillis()
-                                )
+                for (rendicion in rendicionesPendientes) {
+                    _syncState.value = SyncEngineState.Syncing(
+                        "Rendición: ${rendicion.titulo}", ++currentStep * 0.9f / totalSteps
+                    )
+                    try {
+                        val response = api.syncRendicionOutbox(rendicion.idempotencyKey, rendicion.toSyncRequest())
+                        val body = response.body()
+                        check(response.isSuccessful && body?.success == true &&
+                            body.rendicion?.idempotencyKey == rendicion.idempotencyKey) {
+                            "Rendición sin confirmar (HTTP ${response.code()})"
+                        }
+                        db.withTransaction {
+                            // Una edición durante la petición debe quedar pendiente para el siguiente ciclo.
+                            if (rendicionDao.getRendicionById(rendicion.id) == rendicion) {
+                                rendicionDao.updateSyncStatus(rendicion.id, SyncStatus.SYNCED)
                                 sincronizadasRendiciones++
-                            } else {
-                                Log.w(TAG, "Respuesta HTTP ${res.code()} al sincronizar rendición ${rendicion.id}")
-                                rendicionDao.updateSyncStatus(
-                                    id = rendicion.id,
-                                    syncStatus = SyncStatus.FAILED,
-                                    lastModified = System.currentTimeMillis()
-                                )
                             }
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Error transmitiendo rendición ${rendicion.id}: ${e.message}")
-                            rendicionDao.updateSyncStatus(
-                                id = rendicion.id,
-                                syncStatus = SyncStatus.FAILED,
-                                lastModified = System.currentTimeMillis()
-                            )
+                        }
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        fallos++
+                        Log.w(TAG, "No se confirmó la rendición ${rendicion.id}: ${e.message}")
+                        db.withTransaction {
+                            if (rendicionDao.getRendicionById(rendicion.id) == rendicion) {
+                                rendicionDao.updateSyncStatus(rendicion.id, SyncStatus.FAILED)
+                            }
                         }
                     }
+                }
 
-                    // 3. Push Outbox de Gastos pendientes (incluyendo subida de comprobante si aplica)
-                    for (gasto in gastosPendientes) {
-                        currentStep++
-                        _syncState.value = SyncEngineState.Syncing(
-                            item = "Gasto: ${gasto.nroComprobante} (${gasto.categoriaNombre})",
-                            progress = currentStep.toFloat() / totalSteps.toFloat()
-                        )
-
-                        try {
-                            if (gasto.syncStatus == SyncStatus.PENDING_DELETE) {
-                                val delRes = api.deleteGastoByKey(gasto.idempotencyKey)
-                                if (delRes.isSuccessful || delRes.code() == 404) {
+                for (gasto in gastosPendientes) {
+                    val parent = rendicionDao.getRendicionById(gasto.rendicionId)
+                    if (parent != null && !session.puedeSincronizar(parent.tecnicoRut)) continue
+                    _syncState.value = SyncEngineState.Syncing(
+                        "Gasto: ${gasto.nroComprobante} (${gasto.categoriaNombre})", ++currentStep * 0.9f / totalSteps
+                    )
+                    val eliminar = gasto.syncStatus == SyncStatus.PENDING_DELETE
+                    try {
+                        if (eliminar) {
+                            val response = api.deleteGastoByKey(gasto.idempotencyKey)
+                            check(response.isSuccessful && response.body()?.success == true) {
+                                "Eliminación sin confirmar (HTTP ${response.code()})"
+                            }
+                            db.withTransaction {
+                                if (gastoDao.getGastoById(gasto.id) == gasto) {
                                     gastoDao.deleteGasto(gasto)
                                     eliminadosGastos++
                                 }
-                            } else {
-                                val parentRendicion = rendicionDao.getRendicionById(gasto.rendicionId)
-                                val uploadedUrl = tryUploadLocalReceiptIfNeeded(api, gasto.fotoComprobanteUri)
-
-                                val syncRes = api.syncGastoOutbox(
-                                    idempotencyKey = gasto.idempotencyKey,
-                                    request = gasto.toSyncRequest(
-                                        rendicionIdempotencyKey = parentRendicion?.idempotencyKey,
-                                        uploadedComprobanteUrl = uploadedUrl
-                                    )
-                                )
-
-                                if (syncRes.isSuccessful) {
-                                    if (uploadedUrl != null && uploadedUrl != gasto.fotoComprobanteUri) {
-                                        gastoDao.updateGasto(
-                                            gasto.copy(
-                                                fotoComprobanteUri = uploadedUrl,
-                                                syncStatus = SyncStatus.SYNCED,
-                                                isSynced = true,
-                                                lastModified = System.currentTimeMillis()
-                                            )
-                                        )
-                                    } else {
-                                        gastoDao.updateSyncStatus(
-                                            id = gasto.id,
-                                            syncStatus = SyncStatus.SYNCED,
-                                            lastModified = System.currentTimeMillis(),
-                                            isSynced = true
-                                        )
-                                    }
+                            }
+                        } else {
+                            check(parent != null && parent.syncStatus == SyncStatus.SYNCED) {
+                                "La rendición del gasto sigue pendiente"
+                            }
+                            val url = uploadReceiptIfNeeded(api, gasto.fotoComprobanteUri)
+                            val response = api.syncGastoOutbox(
+                                gasto.idempotencyKey, gasto.toSyncRequest(parent.idempotencyKey, url)
+                            )
+                            val body = response.body()
+                            check(response.isSuccessful && body?.success == true &&
+                                body.gasto?.idempotencyKey == gasto.idempotencyKey) {
+                                "Gasto sin confirmar (HTTP ${response.code()})"
+                            }
+                            db.withTransaction {
+                                if (gastoDao.getGastoById(gasto.id) == gasto) {
+                                    gastoDao.updateGasto(gasto.copy(
+                                        fotoComprobanteUri = url, syncStatus = SyncStatus.SYNCED,
+                                        isSynced = true, lastModified = System.currentTimeMillis()
+                                    ))
                                     sincronizadosGastos++
-                                } else {
-                                    Log.w(TAG, "Respuesta HTTP ${syncRes.code()} al sincronizar gasto ${gasto.id}")
-                                    gastoDao.updateSyncStatus(
-                                        id = gasto.id,
-                                        syncStatus = SyncStatus.FAILED,
-                                        lastModified = System.currentTimeMillis(),
-                                        isSynced = false
-                                    )
                                 }
                             }
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Fallo al sincronizar gasto ID=${gasto.id}: ${e.message}")
-                            gastoDao.updateSyncStatus(
-                                id = gasto.id,
-                                syncStatus = SyncStatus.FAILED,
-                                lastModified = System.currentTimeMillis(),
-                                isSynced = false
-                            )
+                        }
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        fallos++
+                        Log.w(TAG, "No se confirmó el gasto ${gasto.id}: ${e.message}")
+                        // PENDING_DELETE debe reintentar DELETE, nunca volver a crear el gasto.
+                        if (!eliminar) db.withTransaction {
+                            if (gastoDao.getGastoById(gasto.id) == gasto) {
+                                gastoDao.updateSyncStatus(gasto.id, SyncStatus.FAILED)
+                            }
                         }
                     }
-
-                    // 4. Pull de Catálogos y actualizaciones remotas del servidor hacia Room
-                    currentStep++
-                    _syncState.value = SyncEngineState.Syncing(
-                        item = "Descargando catálogos y estados desde API...",
-                        progress = (currentStep.toFloat() / totalSteps.toFloat()).coerceAtMost(0.90f)
-                    )
-                    descargadosRemotos = pullRemoteChangesIntoRoom(api)
-                } else if (rendicionesPendientes.isNotEmpty() || gastosPendientes.isNotEmpty()) {
-                    Log.i(
-                        TAG,
-                        "API REST desconectada: ${rendicionesPendientes.size} rendiciones y ${gastosPendientes.size} gastos quedan en cola Outbox."
-                    )
                 }
+
+                _syncState.value = SyncEngineState.Syncing("Descargando catálogos y estados…", 0.90f)
+                val descargadosRemotos = pullRemoteChangesIntoRoom(api, session)
+                check(fallos == 0) { "Hay cambios sin confirmar ($fallos). Revisa los registros y vuelve a sincronizar." }
 
                 // 5. Refrescar indicadores económicos oficiales (UF, Dólar)
                 _syncState.value = SyncEngineState.Syncing("Actualizando indicadores económicos...", 0.95f)
@@ -242,6 +264,7 @@ class SyncEngine private constructor(private val context: Context) {
                     Log.d(TAG, "Indicadores: UF=${indicadores.valorUf}, Dólar=${indicadores.valorDolar}")
                     indicadoresOk = indicadores.isOnline
                 } catch (e: Exception) {
+                    if (e is CancellationException) throw e
                     Log.w(TAG, "No se pudieron refrescar indicadores económicos: ${e.message}")
                 }
 
@@ -251,15 +274,9 @@ class SyncEngine private constructor(private val context: Context) {
                     gastosEliminados = eliminadosGastos,
                     indicadoresActualizados = indicadoresOk,
                     timestamp = System.currentTimeMillis(),
-                    backendConectado = backendOnline,
+                    backendConectado = true,
                     registrosDescargados = descargadosRemotos
                 )
-
-                if (!backendOnline && (rendicionesPendientes.isNotEmpty() || gastosPendientes.isNotEmpty())) {
-                    val offlineMsg = "Servidor API (${RetrofitClient.getCurrentBaseUrl()}) sin respuesta. Pendientes resguardados en cola Outbox."
-                    _syncState.value = SyncEngineState.Error(offlineMsg, summary.timestamp)
-                    return@withLock Result.failure(IllegalStateException(offlineMsg))
-                }
 
                 _syncState.value = SyncEngineState.Success(
                     lastSyncTime = summary.timestamp,
@@ -268,7 +285,8 @@ class SyncEngine private constructor(private val context: Context) {
                 Log.d(TAG, "Ciclo de sincronización completado: $summary")
                 Result.success(summary)
             } catch (e: Exception) {
-                Log.e(TAG, "Error crítico durante sincronización: ${e.message}", e)
+                if (e is CancellationException) throw e
+                Log.w(TAG, "Sincronización incompleta: ${e.message}")
                 _syncState.value = SyncEngineState.Error(
                     reason = e.localizedMessage ?: "Error de comunicación con el servidor central",
                     lastAttemptTime = System.currentTimeMillis()
@@ -282,60 +300,52 @@ class SyncEngine private constructor(private val context: Context) {
      * Si el usuario inició sesión en modo offline (JWT local de demostración) y el servidor API
      * ya está en línea, obtiene un JWT real firmado por el backend para autenticar el ciclo Outbox.
      */
-    private suspend fun ensureValidBackendJwt() {
-        if (!tokenManager.isTokenExpired() && !tokenManager.isDemoToken()) {
-            return
-        }
-        try {
-            val session = userPreferences.userSessionFlow.first()
-            val demoAccount = DemoAccountsCatalog.findByRut(session.rut)
-                ?: DemoAccountsCatalog.forRole(session.rol)
+    private fun UserSession.puedeSincronizar(tecnicoRut: String) =
+        rol != UserRole.TECNICO || PasswordHasher.normalizeRutKey(rut) == PasswordHasher.normalizeRutKey(tecnicoRut)
 
-            val loginRes = RetrofitClient.authApiService.login(
-                LoginRequest(rut = demoAccount.rut, clave = demoAccount.claveDemo)
-            )
-            if (loginRes.isSuccessful && loginRes.body() != null) {
-                val body = loginRes.body()!!
-                tokenManager.saveTokens(
-                    accessToken = body.accessToken,
-                    refreshToken = body.refreshToken,
-                    expiresInSeconds = body.expiresIn
-                )
-                Log.i(TAG, "Token JWT corporativo sincronizado automáticamente para ${demoAccount.rut}")
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "No fue posible canjear token demo ante el backend: ${e.message}")
+    private suspend fun ensureValidBackendJwt(session: UserSession) {
+        val token = tokenManager.getAccessToken()
+        val usuario = tokenManager.decodeJwtPayload(token)
+        check(usuario?.rut != null && PasswordHasher.normalizeRutKey(usuario.rut) == PasswordHasher.normalizeRutKey(session.rut)) {
+            "Inicia sesión para sincronizar esta cuenta."
         }
+        // Los tokens del servidor se renuevan con TokenAuthenticator, incluso si están vencidos.
+        if (!tokenManager.isDemoToken(token)) return
+        val account = DemoAccountsCatalog.findByRut(session.rut)
+            ?: error("Conéctate e inicia sesión con tu cuenta para sincronizar los cambios locales.")
+        val response = RetrofitClient.authApiService.login(LoginRequest(account.rut, account.claveDemo))
+        val body = response.body()
+        check(response.isSuccessful && body != null && userPreferences.userSessionFlow.first() == session) {
+            "No se pudo validar la sesión con el servidor."
+        }
+        tokenManager.saveTokens(body.accessToken, body.refreshToken, body.expiresIn)
     }
 
     /**
      * Sube al endpoint `/api/v1/gastos/upload` los comprobantes capturados localmente con cámara/galería.
      */
-    private suspend fun tryUploadLocalReceiptIfNeeded(
-        api: com.example.teqgastos.data.remote.api.TeqGastosApiService,
+    private suspend fun uploadReceiptIfNeeded(
+        api: TeqGastosApiService,
         uriString: String?
     ): String? {
-        if (uriString.isNullOrBlank() || uriString.startsWith("http://") || uriString.startsWith("https://")) {
-            return uriString
+        if (uriString.isNullOrBlank()) return null
+        if (uriString.startsWith("http://") || uriString.startsWith("https://")) return uriString
+        val uri = Uri.parse(uriString)
+        val mimeType = context.contentResolver.getType(uri) ?: "image/jpeg"
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        check(bytes != null && bytes.isNotEmpty()) { "No se pudo leer el comprobante. Vuelve a adjuntarlo." }
+        val extension = when (mimeType) {
+            "image/png" -> "png"
+            "application/pdf" -> "pdf"
+            "image/webp" -> "webp"
+            else -> "jpg"
         }
-        return try {
-            val uri = Uri.parse(uriString)
-            val mimeType = context.contentResolver.getType(uri) ?: "image/jpeg"
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
-            val ext = when {
-                mimeType.contains("png") -> ".png"
-                mimeType.contains("pdf") -> ".pdf"
-                mimeType.contains("webp") -> ".webp"
-                else -> ".jpg"
-            }
-            val reqBody = bytes.toRequestBody(mimeType.toMediaTypeOrNull())
-            val part = MultipartBody.Part.createFormData("foto", "boleta_${System.currentTimeMillis()}$ext", reqBody)
-            val uploadRes = api.uploadComprobante(part)
-            if (uploadRes.isSuccessful) uploadRes.body()?.url else null
-        } catch (e: Exception) {
-            Log.w(TAG, "Omitiendo subida binaria de comprobante local ($uriString): ${e.message}")
-            null
-        }
+        val part = MultipartBody.Part.createFormData(
+            "foto", "comprobante.$extension", bytes.toRequestBody(mimeType.toMediaTypeOrNull())
+        )
+        val result = api.uploadComprobante(part)
+        return result.body()?.takeIf { it.success }?.url?.takeIf { it.isNotBlank() }
+            ?: error("El servidor no confirmó el comprobante (HTTP ${result.code()}).")
     }
 
     /**
@@ -343,69 +353,109 @@ class SyncEngine private constructor(private val context: Context) {
      * ediciones locales aún pendientes de envío.
      */
     private suspend fun pullRemoteChangesIntoRoom(
-        api: com.example.teqgastos.data.remote.api.TeqGastosApiService
+        api: TeqGastosApiService,
+        session: UserSession
     ): Int {
         var cambiosAplicados = 0
-        try {
-            val catRes = api.getCategoriasGasto()
-            val ccRes = api.getCentrosCosto()
-            if (catRes.isSuccessful && ccRes.isSuccessful) {
-                val categorias = catRes.body()?.categorias?.map { it.toEntity() }.orEmpty()
-                val centros = ccRes.body()?.centrosCosto?.map { it.toEntity() }.orEmpty()
-                if (categorias.isNotEmpty()) catalogDao.insertCategorias(categorias)
-                if (centros.isNotEmpty()) catalogDao.insertCentrosCosto(centros)
+        sincronizarCatalogos().getOrThrow()
+        val rendiciones = api.getRendiciones().body()
+        val gastos = api.getAllGastos().body()
+        check(rendiciones?.success == true && gastos?.success == true) {
+            "No se pudieron descargar las rendiciones y los gastos."
+        }
+        val remoteRendiciones = rendiciones.rendiciones
+        val remoteGastos = gastos.gastos
+        val ids = remoteRendiciones.map { it.id }.toSet()
+        check(rendiciones.total == remoteRendiciones.size &&
+            (gastos.total == null || gastos.total == remoteGastos.size) &&
+            remoteRendiciones.all { session.puedeSincronizar(it.tecnicoRut) } &&
+            remoteGastos.all { it.rendicionId in ids } &&
+            userPreferences.userSessionFlow.first() == session) {
+            "Descarga incompleta o cambio de cuenta. Se conservaron los registros locales."
+        }
+
+        db.withTransaction {
+            val serverToLocalRendicionId = mutableMapOf<Long, Long>()
+            val remoteRendKeys = remoteRendiciones.map { it.idempotencyKey }.toSet()
+            val remoteGastoKeys = remoteGastos.map { it.idempotencyKey }.toSet()
+
+            for (remoteRend in remoteRendiciones) {
+                val localRend = rendicionDao.getRendicionByIdempotencyKey(remoteRend.idempotencyKey)
+                if (localRend == null) {
+                    val insertedId = rendicionDao.insertRendicion(remoteRend.toEntity())
+                    serverToLocalRendicionId[remoteRend.id] = insertedId
+                    cambiosAplicados++
+                } else {
+                    serverToLocalRendicionId[remoteRend.id] = localRend.id
+                    if (localRend.syncStatus == SyncStatus.SYNCED &&
+                        (localRend.estado.name != remoteRend.estado.uppercase() ||
+                            remoteRend.lastModified > localRend.lastModified)
+                    ) {
+                        rendicionDao.updateRendicion(remoteRend.toEntity(existingLocalId = localRend.id))
+                        cambiosAplicados++
+                    }
+                }
             }
 
-            val rendsRes = api.getRendiciones()
-            val gastosRes = api.getAllGastos()
-            if (!rendsRes.isSuccessful || !gastosRes.isSuccessful) return cambiosAplicados
+            for (remoteGasto in remoteGastos) {
+                val localParentId = serverToLocalRendicionId[remoteGasto.rendicionId] ?: continue
+                val localGasto = gastoDao.getGastoByIdempotencyKey(remoteGasto.idempotencyKey)
+                if (localGasto == null) {
+                    gastoDao.insertGasto(remoteGasto.toEntity(localRendicionId = localParentId))
+                    cambiosAplicados++
+                } else if (localGasto.syncStatus == SyncStatus.SYNCED &&
+                    (localGasto.estadoGasto.name != remoteGasto.estado.uppercase() ||
+                        remoteGasto.lastModified > localGasto.lastModified)
+                ) {
+                    gastoDao.updateGasto(
+                        remoteGasto.toEntity(
+                            localRendicionId = localParentId,
+                            existingLocalId = localGasto.id
+                        )
+                    )
+                    cambiosAplicados++
+                }
+            }
 
-            val remoteRendiciones = rendsRes.body()?.rendiciones.orEmpty()
-            val remoteGastos = gastosRes.body()?.gastos.orEmpty()
+            // Reconciliación de eliminaciones remotas en MySQL:
+            // solo purga registros SYNCED que ya no existen en el servidor, preservando la cola Outbox local.
+            val localRendiciones = rendicionDao.getAllRendiciones().filter { session.puedeSincronizar(it.tecnicoRut) }
+            val locales = localRendiciones.map { it.id }.toSet()
+            val localGastos = gastoDao.getAllGastos().filter { it.rendicionId in locales }
+            val padresConPendientes = localGastos.filter { it.syncStatus != SyncStatus.SYNCED }.map { it.rendicionId }.toSet()
+            for (localGasto in localGastos) {
+                if (gastos.total != null && localGasto.syncStatus == SyncStatus.SYNCED && localGasto.idempotencyKey !in remoteGastoKeys) {
+                    gastoDao.deleteGasto(localGasto)
+                    cambiosAplicados++
+                }
+            }
 
-            db.withTransaction {
-                val serverToLocalRendicionId = mutableMapOf<Long, Long>()
+            for (localRend in localRendiciones) {
+                if (localRend.syncStatus == SyncStatus.SYNCED && localRend.id !in padresConPendientes &&
+                    localRend.idempotencyKey !in remoteRendKeys) {
+                    rendicionDao.deleteRendicion(localRend)
+                    cambiosAplicados++
+                }
+            }
+        }
 
-                for (remoteRend in remoteRendiciones) {
-                    val localRend = rendicionDao.getRendicionByIdempotencyKey(remoteRend.idempotencyKey)
-                    if (localRend == null) {
-                        val insertedId = rendicionDao.insertRendicion(remoteRend.toEntity())
-                        serverToLocalRendicionId[remoteRend.id] = insertedId
-                        cambiosAplicados++
-                    } else {
-                        serverToLocalRendicionId[remoteRend.id] = localRend.id
-                        if (localRend.syncStatus == SyncStatus.SYNCED &&
-                            (localRend.estado.name != remoteRend.estado.uppercase() ||
-                                remoteRend.lastModified > localRend.lastModified)
-                        ) {
-                            rendicionDao.updateRendicion(remoteRend.toEntity(existingLocalId = localRend.id))
-                            cambiosAplicados++
+        // Sincronizar bitácora de auditoría remota por cada rendición activa
+        for (remoteRend in remoteRendiciones) {
+            try {
+                val localRend = rendicionDao.getRendicionByIdempotencyKey(remoteRend.idempotencyKey) ?: continue
+                val audRes = api.getAuditoriaByRendicion(remoteRend.id)
+                if (audRes.isSuccessful) {
+                    val registros = audRes.body()?.auditoria.orEmpty()
+                    for (dto in registros) {
+                        if (auditoriaDao.existsAuditoria(localRend.id, dto.accion, dto.timestamp) == 0) {
+                            auditoriaDao.insertAuditoria(dto.toEntity(localRendicionId = localRend.id))
                         }
                     }
                 }
-
-                for (remoteGasto in remoteGastos) {
-                    val localParentId = serverToLocalRendicionId[remoteGasto.rendicionId] ?: continue
-                    val localGasto = gastoDao.getGastoByIdempotencyKey(remoteGasto.idempotencyKey)
-                    if (localGasto == null) {
-                        gastoDao.insertGasto(remoteGasto.toEntity(localRendicionId = localParentId))
-                        cambiosAplicados++
-                    } else if (localGasto.syncStatus == SyncStatus.SYNCED &&
-                        (localGasto.estadoGasto.name != remoteGasto.estado.uppercase() ||
-                            remoteGasto.lastModified > localGasto.lastModified)
-                    ) {
-                        gastoDao.updateGasto(
-                            remoteGasto.toEntity(
-                                localRendicionId = localParentId,
-                                existingLocalId = localGasto.id
-                            )
-                        )
-                        cambiosAplicados++
-                    }
-                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Log.w(TAG, "Auditoría pendiente para la rendición ${remoteRend.id}")
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "Pull parcial desde API REST omitido: ${e.message}")
         }
         return cambiosAplicados
     }

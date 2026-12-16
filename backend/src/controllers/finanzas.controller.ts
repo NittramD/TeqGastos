@@ -1,13 +1,26 @@
 import { Request, Response } from 'express';
-import { db } from '../db/database';
+import { RowDataPacket } from 'mysql2/promise';
+import {
+  pool,
+  mapCentroCostoRow,
+  mapGastoRow,
+  mapRendicionRow
+} from '../db/database';
 import { buildRendicionSummaries } from './rendiciones.controller';
 
 export const getResumenFinanzas = async (_req: Request, res: Response): Promise<void> => {
   try {
-    const data = db.getData();
-    const summaries = data.rendiciones.map((r) => ({
+    const [rendRows] = await pool.query<RowDataPacket[]>('SELECT * FROM rendiciones');
+    const [gastoRows] = await pool.query<RowDataPacket[]>('SELECT * FROM gastos');
+    const [ccRows] = await pool.query<RowDataPacket[]>('SELECT * FROM centros_costo ORDER BY id ASC');
+
+    const rendiciones = rendRows.map(mapRendicionRow);
+    const gastos = gastoRows.map(mapGastoRow);
+    const centrosCosto = ccRows.map(mapCentroCostoRow);
+
+    const summaries = rendiciones.map((r) => ({
       rendicion: r,
-      ...buildRendicionSummaries(r, data.gastos)
+      ...buildRendicionSummaries(r, gastos)
     }));
 
     const pendientesPago = summaries.filter(
@@ -18,9 +31,9 @@ export const getResumenFinanzas = async (_req: Request, res: Response): Promise<
     const totalPorPagarClp = pendientesPago.reduce((acc, s) => acc + s.montoReembolso, 0);
     const totalReembolsadoClp = reembolsadas.reduce((acc, s) => acc + s.montoReembolso, 0);
     const totalRendidoGlobalClp = summaries.reduce((acc, s) => acc + s.totalRendido, 0);
-    const totalIvaRecuperableClp = data.gastos.reduce((acc, g) => acc + (g.montoIvaClp || 0), 0);
+    const totalIvaRecuperableClp = gastos.reduce((acc, g) => acc + (g.montoIvaClp || 0), 0);
 
-    const gastoPorCentroCosto = data.centrosCosto.map((cc) => {
+    const gastoPorCentroCosto = centrosCosto.map((cc) => {
       const rendsCentro = summaries.filter((s) => s.rendicion.centroCostoId === cc.id);
       const ejecutadoClp = rendsCentro.reduce((acc, s) => acc + s.totalRendido, 0);
       return {
@@ -37,7 +50,7 @@ export const getResumenFinanzas = async (_req: Request, res: Response): Promise<
     res.json({
       success: true,
       resumen: {
-        cantidadRendicionesTotales: data.rendiciones.length,
+        cantidadRendicionesTotales: rendiciones.length,
         cantidadPendientesPago: pendientesPago.length,
         cantidadReembolsadas: reembolsadas.length,
         totalRendidoGlobalClp,
@@ -59,12 +72,19 @@ export const exportarErp = async (req: Request, res: Response): Promise<void> =>
       ? req.query.estado.split(',').map((e) => e.trim().toUpperCase())
       : ['APROBADA_JEFATURA', 'APROBADA_FINANZAS', 'REEMBOLSADA'];
 
-    const data = db.getData();
-    const filtradas = data.rendiciones.filter((r) => estadoParam.includes(r.estado));
+    const [rendRows] = await pool.query<RowDataPacket[]>('SELECT * FROM rendiciones');
+    const [gastoRows] = await pool.query<RowDataPacket[]>('SELECT * FROM gastos');
+    const [ccRows] = await pool.query<RowDataPacket[]>('SELECT * FROM centros_costo');
+
+    const rendiciones = rendRows.map(mapRendicionRow);
+    const allGastos = gastoRows.map(mapGastoRow);
+    const centrosCosto = ccRows.map(mapCentroCostoRow);
+
+    const filtradas = rendiciones.filter((r) => estadoParam.includes(r.estado));
 
     const registros = filtradas.flatMap((rend) => {
-      const centro = data.centrosCosto.find((c) => c.id === rend.centroCostoId);
-      const gastos = data.gastos.filter((g) => g.rendicionId === rend.id);
+      const centro = centrosCosto.find((c) => c.id === rend.centroCostoId);
+      const gastos = allGastos.filter((g) => g.rendicionId === rend.id);
       return gastos.map((g) => ({
         rendicionId: rend.id,
         tituloRendicion: rend.titulo,

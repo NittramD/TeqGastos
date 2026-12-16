@@ -142,6 +142,7 @@ class AuthViewModel(
                 val session = UserSession(nombre = nombre, rut = formattedRut, rol = rol)
                 userPreferences.saveUserSession(session.nombre, session.rut, session.rol)
                 userPreferences.saveRememberPreference(rememberMe, formattedRut)
+                repository?.dispararSincronizacionAutomatica()
                 _authState.value = AuthState.Success(session)
             } else if (response != null && response.code() == 401) {
                 // Si el usuario fue registrado previamente en modo offline en este dispositivo,
@@ -246,6 +247,7 @@ class AuthViewModel(
                 val session = UserSession(nombre = cleanNombre, rut = formattedRut, rol = rol)
                 userPreferences.saveUserSession(session.nombre, session.rut, session.rol)
                 userPreferences.saveRememberPreference(rememberMe, formattedRut)
+                repository?.dispararSincronizacionAutomatica()
                 _authState.value = AuthState.Success(session)
             } else if (remoteRes != null && (remoteRes.code() == 409 || remoteRes.code() == 400)) {
                 val errMsg = parseErrorBody(remoteRes.errorBody()?.string())
@@ -278,6 +280,7 @@ class AuthViewModel(
                 val session = UserSession(nombre = cleanNombre, rut = formattedRut, rol = rol)
                 userPreferences.saveUserSession(session.nombre, session.rut, session.rol)
                 userPreferences.saveRememberPreference(rememberMe, formattedRut)
+                repository?.dispararSincronizacionAutomatica()
                 _authState.value = AuthState.Success(session)
             }
         }
@@ -311,6 +314,7 @@ class AuthViewModel(
         val session = UserSession(nombre = nombre, rut = rut, rol = rol)
         userPreferences.saveUserSession(nombre, rut, rol)
         userPreferences.saveRememberPreference(rememberMe, rut)
+        repository?.dispararSincronizacionAutomatica()
         _authState.value = AuthState.Success(session)
     }
 
@@ -386,6 +390,7 @@ class AuthViewModel(
                         }
                     }
                     _authState.value = AuthState.Success(current)
+                    repository?.dispararSincronizacionAutomatica()
                     onSuccess()
                 }
             },
@@ -403,6 +408,7 @@ class AuthViewModel(
             val account = DemoAccountsCatalog.forRole(newRole)
             userPreferences.saveUserSession(account.nombre, account.rut, newRole)
             authenticateDemoAccountOnlineOrFallback(account.rut, account.nombre, account.claveDemo, newRole)
+            repository?.dispararSincronizacionAutomatica()
         }
     }
 
@@ -415,6 +421,7 @@ class AuthViewModel(
             val account = DemoAccountsCatalog.forRole(newRole)
             userPreferences.saveUserSession(account.nombre, account.rut, newRole)
             authenticateDemoAccountOnlineOrFallback(account.rut, account.nombre, account.claveDemo, newRole)
+            repository?.dispararSincronizacionAutomatica()
 
             val newSession = UserSession(nombre = account.nombre, rut = account.rut, rol = newRole)
             _authState.value = AuthState.Success(newSession)

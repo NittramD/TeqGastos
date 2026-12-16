@@ -11,30 +11,29 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.HelpOutline
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -48,14 +47,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.example.teqgastos.ui.theme.NeuBackground
-import com.example.teqgastos.ui.theme.TeqPrimary
-import com.example.teqgastos.ui.theme.TeqSecondary
-import com.example.teqgastos.ui.theme.TeqSuccess
 
 data class NielsenHeuristicItem(
     val number: Int,
@@ -92,7 +88,7 @@ val nielsenHeuristicsList = listOf(
         title = "Consistencia y estándares",
         englishName = "Consistency and standards",
         principle = "Las palabras, situaciones y acciones deben mantener la misma convención en toda la aplicación.",
-        implementationInApp = "Patrón de barras superiores coherente, paleta semántica estandarizada para estados (Borrador: Gris, Enviada: Azul, Aprobada: Verde, Observada: Naranja), y botones primarios unificados con acento Glassmorphism."
+        implementationInApp = "Las bandejas usan los mismos filtros, acciones y estados. Los borradores aparecen en gris, las enviadas en petróleo, las aprobadas en verde y las observadas en arena. Cada etiqueta incluye texto e icono."
     ),
     NielsenHeuristicItem(
         number = 5,
@@ -120,7 +116,7 @@ val nielsenHeuristicsList = listOf(
         title = "Diseño estético y minimalista",
         englishName = "Aesthetic and minimalist design",
         principle = "No incluir información innecesaria o irrelevante que compita con la visibilidad del contenido clave.",
-        implementationInApp = "Diseño base Neumorphism suave que reduce la fatiga visual, botones clave en Glassmorphism de alta jerarquía, y revelación progresiva de campos complejos (conversión de moneda y justificación de sobregastos)."
+        implementationInApp = "Cada bandeja presenta un importe principal. La configuración y la ayuda quedan en el menú de opciones."
     ),
     NielsenHeuristicItem(
         number = 9,
@@ -154,7 +150,7 @@ fun NielsenHelpDialog(
                 .fillMaxWidth(0.94f)
                 .fillMaxHeight(0.88f),
             shape = RoundedCornerShape(24.dp),
-            color = NeuBackground,
+            color = MaterialTheme.colorScheme.background,
             shadowElevation = 8.dp
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -164,23 +160,23 @@ fun NielsenHelpDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                         Surface(
                             shape = CircleShape,
-                            color = TeqPrimary.copy(alpha = 0.12f),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                             modifier = Modifier.size(40.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.HelpOutline, contentDescription = null, tint = TeqPrimary)
+                                Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             }
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "Centro de Ayuda y Usabilidad",
+                                text = "Ayuda",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = TeqPrimary
+                                color = MaterialTheme.colorScheme.primary
                             )
                             Text(
                                 text = "TeqGastos · TEQMED SpA",
@@ -201,19 +197,20 @@ fun NielsenHelpDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFFDCE5EE))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    val tabs = listOf("10 Leyes de Nielsen", "Políticas TEQMED")
+                    val tabs = listOf("Guía", "Políticas", "Nielsen")
                     tabs.forEachIndexed { index, title ->
                         val isSelected = selectedTab == index
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (isSelected) TeqPrimary else Color.Transparent)
-                                .clickable { selectedTab = index }
+                                .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                                .selectable(selected = isSelected, role = Role.Tab) { selectedTab = index }
+                                .heightIn(min = 48.dp)
                                 .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -221,7 +218,7 @@ fun NielsenHelpDialog(
                                 text = title,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -231,15 +228,22 @@ fun NielsenHelpDialog(
 
                 // Contenido de los tabs
                 if (selectedTab == 0) {
-                    // TAB 1: 10 LEYES DE NIELSEN
+                    LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        item { GuiaTarea("Registrar un gasto", "Abre una rendición en borrador o con observaciones. Toca Registrar gasto, adjunta la boleta y revisa el monto y la forma de pago antes de guardar.") }
+                        item { GuiaTarea("Corregir una observación", "En Mis rendiciones, selecciona Con Observaciones. Abre el gasto señalado, revisa el comentario de jefatura, edita los datos y vuelve a enviar la rendición.") }
+                        item { GuiaTarea("Encontrar una rendición", "Busca por título o centro de costo. Elige un estado y el orden de la lista. El importe superior resume toda la bandeja, incluso al aplicar filtros.") }
+                        item { GuiaTarea("Trabajar sin conexión", "Los cambios quedan en el dispositivo. Cuando recuperes la conexión, toca Sincronizar. Si activaste la simulación sin conexión, desactívala en Configuración.") }
+                        item { GuiaTarea("Revisar y pagar", "Jefatura revisa los comprobantes y firma la aprobación. En Finanzas, revisa el monto y el RUT del destinatario antes de confirmar Registrar pago.") }
+                    }
+                } else if (selectedTab == 2) {
                     Text(
-                        text = "Implementación de las 10 Heurísticas de Jakob Nielsen",
+                        text = "Las diez heurísticas de Nielsen",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Toca cada heurística para ver cómo se cumple en TeqGastos:",
+                        text = "Toca una heurística para ver un ejemplo.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.outline
                     )
@@ -258,7 +262,7 @@ fun NielsenHelpDialog(
                                         expandedIndex = if (isExpanded) null else index
                                     },
                                 shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                             ) {
                                 Column(modifier = Modifier.padding(12.dp)) {
@@ -272,7 +276,7 @@ fun NielsenHelpDialog(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Surface(
-                                                color = TeqSuccess.copy(alpha = 0.15f),
+                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
                                                 shape = CircleShape,
                                                 modifier = Modifier.size(26.dp)
                                             ) {
@@ -280,7 +284,7 @@ fun NielsenHelpDialog(
                                                     Text(
                                                         text = "${item.number}",
                                                         fontWeight = FontWeight.Bold,
-                                                        color = TeqSuccess,
+                                                        color = MaterialTheme.colorScheme.primary,
                                                         style = MaterialTheme.typography.labelSmall
                                                     )
                                                 }
@@ -308,14 +312,14 @@ fun NielsenHelpDialog(
 
                                     AnimatedVisibility(visible = isExpanded) {
                                         Column(modifier = Modifier.padding(top = 10.dp)) {
-                                            HorizontalDivider(color = Color(0xFFF1F5F9))
+                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                             Spacer(modifier = Modifier.height(8.dp))
 
                                             Text(
                                                 text = "Principio Heurístico:",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
-                                                color = TeqPrimary
+                                                color = MaterialTheme.colorScheme.primary
                                             )
                                             Text(
                                                 text = item.principle,
@@ -329,7 +333,7 @@ fun NielsenHelpDialog(
                                                 text = "Aplicación en TeqGastos:",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
-                                                color = TeqSuccess
+                                                color = MaterialTheme.colorScheme.primary
                                             )
                                             Text(
                                                 text = item.implementationInApp,
@@ -351,14 +355,14 @@ fun NielsenHelpDialog(
                         item {
                             Card(
                                 shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                             ) {
                                 Column(modifier = Modifier.padding(14.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.Policy, contentDescription = null, tint = TeqPrimary)
+                                        Icon(Icons.Default.Policy, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                         Spacer(modifier = Modifier.width(8.dp))
-                                        Text("Regla de Plazo Legal (30 Días)", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                                        Text("Plazo de rendición (30 días)", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
                                     }
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
@@ -373,11 +377,11 @@ fun NielsenHelpDialog(
                         item {
                             Card(
                                 shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                             ) {
                                 Column(modifier = Modifier.padding(14.dp)) {
-                                    Text("Topes Máximos por Categoría", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, color = TeqPrimary)
+                                    Text("Topes Máximos por Categoría", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                                     Spacer(modifier = Modifier.height(8.dp))
                                     PolicyTopeRow("Alimentación (Almuerzo/Cena)", "\$ 25.000 / día")
                                     PolicyTopeRow("Alojamiento (Hotel/Hostal)", "\$ 60.000 / noche")
@@ -391,11 +395,11 @@ fun NielsenHelpDialog(
                         item {
                             Card(
                                 shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                             ) {
                                 Column(modifier = Modifier.padding(14.dp)) {
-                                    Text("Formas de Pago y Reembolso", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, color = TeqPrimary)
+                                    Text("Formas de Pago y Reembolso", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                                     Spacer(modifier = Modifier.height(8.dp))
                                     Text("• Reembolso a Técnico: Gasto pagado con fondos particulares del técnico. Finanzas efectúa transferencia bancaria a su cuenta al aprobarse.", style = MaterialTheme.typography.bodySmall)
                                     Spacer(modifier = Modifier.height(4.dp))
@@ -409,14 +413,14 @@ fun NielsenHelpDialog(
                         item {
                             Card(
                                 shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFFEFF6FF)),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                             ) {
                                 Column(modifier = Modifier.padding(14.dp)) {
-                                    Text("Soporte y Mesa de Ayuda TEQMED", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, color = TeqPrimary)
+                                    Text("Soporte y Mesa de Ayuda TEQMED", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text("¿Dudas con tu rendición? Contacta a Finanzas TEQMED:", style = MaterialTheme.typography.bodySmall)
-                                    Text("Correo: finanzas@teqmed.cl · Anexo interno: 302", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall, color = TeqPrimary)
+                                    Text("Correo: finanzas@teqmed.cl · Anexo interno: 302", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                                 }
                             }
                         }
@@ -426,14 +430,13 @@ fun NielsenHelpDialog(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 // Botón Entendido
-                GlassmorphicButton(
+                TeqButton(
                     onClick = onDismissRequest,
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    cornerRadius = 14.dp
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 ) {
-                    Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Check, contentDescription = null, tint = LocalContentColor.current, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Entendido", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Entendido", color = LocalContentColor.current, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -447,6 +450,15 @@ private fun PolicyTopeRow(categoria: String, tope: String) {
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(categoria, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
-        Text(tope, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = TeqPrimary)
+        Text(tope, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
+private fun GuiaTarea(titulo: String, indicaciones: String) {
+    TeqCard(modifier = Modifier.fillMaxWidth()) {
+        Text(titulo, style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(4.dp))
+        Text(indicaciones, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

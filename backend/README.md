@@ -1,4 +1,4 @@
-# TEQMED SpA - TeqGastos Backend REST API (v1.1.0)
+# TEQMED SpA - TeqGastos Backend REST API (v1.2.0)
 
 Servidor API REST desarrollado en **Node.js + Express + TypeScript** para el sistema corporativo de rendición de gastos biomédicos **TeqGastos** (TEQMED SpA, Macrozona Sur - Chile). Totalmente integrado con el motor Offline-First (Room + Patrón Outbox + Retrofit) de la aplicación Android.
 
@@ -41,11 +41,24 @@ Contraseña corporativa demo: `teqmed2026`
 
 ```bash
 cd backend
-npm install
-npm run build
-node test-endpoints.js   # Ejecuta las 17 pruebas de integración E2E
+npm ci
+npm test                 # Compila y ejecuta la suite REST en una base temporal
 npm run dev              # Inicia el servidor en http://0.0.0.0:3000
 ```
 
 - **Local / Swagger UI**: `http://localhost:3000/api/v1/docs`
 - **Android Emulator Bridge**: `http://10.0.2.2:3000/` (configurado por defecto en `RetrofitClient.kt` y editable en tiempo real desde la pantalla **Configuración** de la app).
+
+### Pruebas con MySQL o MariaDB
+
+Usa una instancia local de pruebas. Configura la conexión mediante `DB_HOST`, `DB_PORT`, `DB_USER` y `DB_PASSWORD`. La cuenta de pruebas necesita permisos para crear y eliminar su esquema temporal. `npm test` reserva un nombre único, inicia Express en un puerto libre de la interfaz local y usa una carpeta temporal para los comprobantes. Al terminar elimina únicamente el esquema que creó y sus comprobantes.
+
+La suite cubre sesiones, catálogos, rutas, rendiciones, gastos, adjuntos, comprobantes repetidos, aprobación, reembolso, exportación y borrado. Se comprueban tanto los códigos HTTP como los datos devueltos.
+
+### Sincronización desde Android
+
+1. Para esta prueba utiliza una base desechable en `DB_NAME`, un directorio temporal en `UPLOAD_DIR` y `NODE_ENV=test`. Usa `API_HOST=127.0.0.1` y `PORT=3098` para separar la prueba de la aplicación habitual. Compila con `npm run build` e inicia la API con `npm start`.
+2. Desde la raíz del proyecto, con un emulador activo, ejecuta `.\gradlew.bat -PteqRestTest=true :app:connectedDebugAndroidTest`. La variante de pruebas tiene un identificador de aplicación distinto. La prueba de red solo se ejecuta en esa variante y verifica el entorno del servidor antes de crear registros.
+3. La prueba reproduce falta de conexión, lectura fallida del comprobante, reintento, rechazo por folio duplicado, recuperación desde MySQL y eliminación. Los registros de prueba se identifican con un UUID. Descarta el directorio de archivos y la base de pruebas al terminar.
+
+El emulador llega al equipo mediante `10.0.2.2`. Un teléfono conectado por USB puede usar `adb reverse tcp:3000 tcp:3000` y `http://127.0.0.1:3000/` en Configuración. Para quitar el reenvío usa `adb reverse --remove tcp:3000`.

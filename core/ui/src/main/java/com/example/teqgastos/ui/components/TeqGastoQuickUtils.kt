@@ -200,7 +200,7 @@ fun TeqIvaCalculatorRow(
                 ) {
                     Column {
                         Text("Monto Neto (Gasto Real):", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
-                        Text(neto.formatClp(), fontWeight = FontWeight.Bold, color = TeqPrimary)
+                        Text(neto.formatClp(), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text("IVA Crédito Fiscal (19% Recuperable):", style = MaterialTheme.typography.labelSmall, color = Color(0xFF047857))
@@ -238,7 +238,7 @@ fun TeqQuickExpenseTemplates(
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.ElectricBolt, contentDescription = null, tint = TeqPrimary, modifier = Modifier.size(16.dp))
+            Icon(Icons.Default.ElectricBolt, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = "Plantillas Rápidas (1-Tap):",
@@ -262,7 +262,7 @@ fun TeqQuickExpenseTemplates(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(template.icon, contentDescription = null, modifier = Modifier.size(14.dp), tint = TeqPrimary)
+                        Icon(template.icon, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = template.titulo,

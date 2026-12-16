@@ -1,6 +1,10 @@
 import { Request, Response } from 'express';
+import { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import {
-  db,
+  pool,
+  mapCategoriaRow,
+  mapGastoRow,
+  mapRendicionRow,
   Gasto,
   ESTADOS_GASTO_VALIDOS,
   EstadoGasto,
@@ -19,24 +23,39 @@ function calcularDesgloseIva(montoClp: number, esFacturaAfecta: boolean) {
   return { montoNetoClp: montoClp, montoIvaClp: 0 };
 }
 
+async function comprobanteDuplicado(rut: string, folio: string, excluirId: number) {
+  if (!rut || !folio) return false;
+  const [rows] = await pool.query<RowDataPacket[]>(
+    'SELECT rut_proveedor FROM gastos WHERE id != ? AND UPPER(TRIM(nro_comprobante)) = ?',
+    [excluirId, String(folio).trim().toUpperCase()]
+  );
+  return rows.some(row => normalizeRut(String(row.rut_proveedor)) === normalizeRut(rut));
+}
+
 export const getAllGastos = async (req: Request, res: Response): Promise<void> => {
   try {
-    const data = db.getData();
     const user = req.user;
-    let gastos = [...data.gastos];
+    const [gastoRows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM gastos ORDER BY created_at DESC'
+    );
+    let gastos = gastoRows.map(mapGastoRow);
 
     if (user && user.rol === 'TECNICO') {
+      const [rendRows] = await pool.query<RowDataPacket[]>(
+        'SELECT id, tecnico_rut FROM rendiciones'
+      );
       const ownRendicionIds = new Set(
-        data.rendiciones
-          .filter((r) => normalizeRut(r.tecnicoRut) === normalizeRut(user.rut))
-          .map((r) => r.id)
+        rendRows
+          .filter((r) => normalizeRut(String(r.tecnico_rut)) === normalizeRut(user.rut))
+          .map((r) => Number(r.id))
       );
       gastos = gastos.filter((g) => ownRendicionIds.has(g.rendicionId));
     }
 
     res.json({
       success: true,
-      gastos: gastos.sort((a, b) => b.createdAt - a.createdAt)
+      total: gastos.length,
+      gastos
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -46,12 +65,15 @@ export const getAllGastos = async (req: Request, res: Response): Promise<void> =
 export const getGastoById = async (req: Request, res: Response): Promise<void> => {
   try {
     const id = parseInt(req.params.id, 10);
-    const gasto = db.getData().gastos.find((g) => g.id === id);
-    if (!gasto) {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM gastos WHERE id = ? LIMIT 1',
+      [id]
+    );
+    if (rows.length === 0) {
       res.status(404).json({ success: false, error: 'Gasto no encontrado' });
       return;
     }
-    res.json({ success: true, gasto });
+    res.json({ success: true, gasto: mapGastoRow(rows[0]) });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -60,14 +82,14 @@ export const getGastoById = async (req: Request, res: Response): Promise<void> =
 export const getGastosByRendicion = async (req: Request, res: Response): Promise<void> => {
   try {
     const rendicionId = parseInt(req.params.rendicionId, 10);
-    const data = db.getData();
-    const gastos = data.gastos
-      .filter((g) => g.rendicionId === rendicionId)
-      .sort((a, b) => b.createdAt - a.createdAt);
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM gastos WHERE rendicion_id = ? ORDER BY created_at DESC',
+      [rendicionId]
+    );
 
     res.json({
       success: true,
-      gastos
+      gastos: rows.map(mapGastoRow)
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -80,7 +102,6 @@ export const createGasto = async (req: Request, res: Response): Promise<void> =>
       rendicionId,
       rendicionIdempotencyKey,
       categoriaId,
-      categoriaNombre: bodyCatNombre,
       fechaGasto,
       rutProveedor,
       nombreProveedor,
@@ -102,26 +123,21 @@ export const createGasto = async (req: Request, res: Response): Promise<void> =>
     } = req.body;
 
     const idempotencyKey = bodyKey || req.header('Idempotency-Key')?.trim();
-    const data = db.getData();
 
-    // 1. Idempotencia
     if (idempotencyKey) {
-      const existing = data.gastos.find((g) => g.idempotencyKey === idempotencyKey);
-      if (existing) {
+      const [existingRows] = await pool.query<RowDataPacket[]>(
+        'SELECT * FROM gastos WHERE idempotency_key = ? LIMIT 1',
+        [idempotencyKey]
+      );
+      if (existingRows.length > 0) {
         res.status(200).json({
           success: true,
           mensaje: 'Gasto ya registrado (idempotente)',
-          gasto: existing
+          gasto: mapGastoRow(existingRows[0])
         });
         return;
       }
     }
-
-    // Resolver rendición por idempotencyKey (prioritario para Outbox) o por ID numérico
-    const rendicion = rendicionIdempotencyKey
-      ? data.rendiciones.find((r) => r.idempotencyKey === rendicionIdempotencyKey) ||
-        data.rendiciones.find((r) => r.id === Number(rendicionId))
-      : data.rendiciones.find((r) => r.id === Number(rendicionId));
 
     if (!categoriaId || !montoClp || !nombreProveedor || !fechaGasto || (!rendicionId && !rendicionIdempotencyKey)) {
       res.status(400).json({
@@ -131,10 +147,29 @@ export const createGasto = async (req: Request, res: Response): Promise<void> =>
       return;
     }
 
-    if (!rendicion) {
+    let rendRows: RowDataPacket[] = [];
+    if (rendicionIdempotencyKey) {
+      const [byKey] = await pool.query<RowDataPacket[]>(
+        'SELECT * FROM rendiciones WHERE idempotency_key = ? LIMIT 1',
+        [rendicionIdempotencyKey]
+      );
+      rendRows = byKey;
+    }
+    // El ID numérico del teléfono pertenece a Room. Nunca sustituye un UUID ausente en MySQL.
+    if (!rendicionIdempotencyKey && rendicionId) {
+      const [byId] = await pool.query<RowDataPacket[]>(
+        'SELECT * FROM rendiciones WHERE id = ? LIMIT 1',
+        [Number(rendicionId)]
+      );
+      rendRows = byId;
+    }
+
+    if (rendRows.length === 0) {
       res.status(404).json({ success: false, error: 'Rendición asociada no encontrada' });
       return;
     }
+
+    const rendicion = mapRendicionRow(rendRows[0]);
 
     if (rendicion.estado !== 'BORRADOR' && rendicion.estado !== 'OBSERVADA' && !rendicionIdempotencyKey) {
       res.status(400).json({
@@ -144,53 +179,92 @@ export const createGasto = async (req: Request, res: Response): Promise<void> =>
       return;
     }
 
-    // 2. Control antifraude de duplicidad: mismo RUT proveedor + folio comprobante (excepto estimaciones TeqRuta)
-    if (rutProveedor && nroComprobante && !origenTeqRuta) {
-      const cleanProvRut = normalizeRut(rutProveedor);
-      const cleanFolio = String(nroComprobante).trim().toUpperCase();
-      const duplicado = data.gastos.find(
-        (g) =>
-          normalizeRut(g.rutProveedor) === cleanProvRut &&
-          g.nroComprobante.trim().toUpperCase() === cleanFolio
-      );
-      if (duplicado) {
-        res.status(409).json({
-          success: false,
-          error: `Comprobante duplicado: ya existe el folio ${nroComprobante} para el proveedor ${rutProveedor} (Gasto #${duplicado.id})`
-        });
-        return;
-      }
+    if (!origenTeqRuta && await comprobanteDuplicado(rutProveedor, nroComprobante, 0)) {
+      res.status(409).json({ success: false, error: 'Ya existe un comprobante con ese proveedor y folio' });
+      return;
     }
 
-    const categoria = data.categoriasGasto.find((c) => c.id === Number(categoriaId));
-    const categoriaNombre = categoria ? categoria.nombre : (bodyCatNombre || 'General');
+    const [catRows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM categorias_gasto WHERE id = ? LIMIT 1',
+      [Number(categoriaId)]
+    );
+    const categoria = catRows.length > 0 ? mapCategoriaRow(catRows[0]) : null;
+    if (!categoria) {
+      res.status(400).json({ success: false, error: 'Categoría de gasto no válida' });
+      return;
+    }
+    const resolvedCatId = categoria.id;
+    const categoriaNombre = categoria.nombre;
 
     const numMontoClp = Number(montoClp);
     const numMontoOriginal = Number(montoOriginal) || numMontoClp;
     const numTasa = Number(tasaConversion) || 1.0;
     const { montoNetoClp, montoIvaClp } = calcularDesgloseIva(numMontoClp, Boolean(esFacturaAfecta));
-
-    const nextId = data.gastos.length > 0
-      ? Math.max(...data.gastos.map((g) => g.id)) + 1
-      : 1;
-
     const now = Date.now();
+    const finalKey = idempotencyKey || `gasto-${now}-${Math.floor(Math.random() * 100000)}`;
+    const resolvedFolio = nroComprobante ? String(nroComprobante).trim() : `COMP-${now}`;
+    const resolvedEstado = estado ? normalizeEstadoGasto(estado) : 'REGISTRADO';
+    if (req.user?.rol === 'TECNICO' && resolvedEstado !== 'REGISTRADO') {
+      res.status(403).json({ success: false, error: 'La revisión requiere jefatura o finanzas' });
+      return;
+    }
+    const resolvedMoneda = normalizeTipoMoneda(tipoMoneda);
+    const resolvedForma = normalizeFormaPago(formaPago);
+
+    const [insertResult] = await pool.query<ResultSetHeader>(
+      `INSERT INTO gastos
+        (rendicion_id, categoria_id, categoria_nombre, fecha_gasto, rut_proveedor, nombre_proveedor,
+         nro_comprobante, monto_clp, tipo_moneda, monto_original, tasa_conversion, forma_pago, estado,
+         foto_comprobante_uri, foto_comprobante_url, justificacion_tope, observacion_supervisor,
+         origen_teq_ruta, ubicacion_gps, es_factura_afecta, monto_neto_clp, monto_iva_clp,
+         idempotency_key, created_at, last_modified)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        rendicion.id,
+        resolvedCatId,
+        categoriaNombre,
+        fechaGasto,
+        rutProveedor || '76.123.456-7',
+        String(nombreProveedor).trim(),
+        resolvedFolio,
+        numMontoClp,
+        resolvedMoneda,
+        numMontoOriginal,
+        numTasa,
+        resolvedForma,
+        resolvedEstado,
+        fotoComprobanteUri || null,
+        fotoComprobanteUrl || null,
+        justificacionTope || null,
+        observacionSupervisor || null,
+        origenTeqRuta ? 1 : 0,
+        ubicacionGps || null,
+        esFacturaAfecta ? 1 : 0,
+        montoNetoClp,
+        montoIvaClp,
+        finalKey,
+        now,
+        now
+      ]
+    );
+
+    await pool.query('UPDATE rendiciones SET last_modified = ? WHERE id = ?', [now, rendicion.id]);
 
     const nuevoGasto: Gasto = {
-      id: nextId,
+      id: insertResult.insertId,
       rendicionId: rendicion.id,
-      categoriaId: Number(categoriaId),
+      categoriaId: resolvedCatId,
       categoriaNombre,
       fechaGasto,
       rutProveedor: rutProveedor || '76.123.456-7',
       nombreProveedor: String(nombreProveedor).trim(),
-      nroComprobante: nroComprobante ? String(nroComprobante).trim() : `COMP-${nextId}`,
+      nroComprobante: resolvedFolio,
       montoClp: numMontoClp,
-      tipoMoneda: normalizeTipoMoneda(tipoMoneda),
+      tipoMoneda: resolvedMoneda,
       montoOriginal: numMontoOriginal,
       tasaConversion: numTasa,
-      formaPago: normalizeFormaPago(formaPago),
-      estado: estado ? normalizeEstadoGasto(estado) : 'REGISTRADO',
+      formaPago: resolvedForma,
+      estado: resolvedEstado,
       fotoComprobanteUri,
       fotoComprobanteUrl,
       justificacionTope,
@@ -200,15 +274,10 @@ export const createGasto = async (req: Request, res: Response): Promise<void> =>
       esFacturaAfecta: Boolean(esFacturaAfecta),
       montoNetoClp,
       montoIvaClp,
-      idempotencyKey: idempotencyKey || `gasto-${now}-${nextId}`,
+      idempotencyKey: finalKey,
       createdAt: now,
       lastModified: now
     };
-
-    data.gastos.push(nuevoGasto);
-    rendicion.lastModified = now;
-
-    db.save();
 
     res.status(201).json({
       success: true,
@@ -222,9 +291,6 @@ export const createGasto = async (req: Request, res: Response): Promise<void> =>
   }
 };
 
-/**
- * Endpoint Outbox Upsert por idempotencyKey para sincronizar gastos creados o editados offline.
- */
 export const syncGastoOutbox = async (req: Request, res: Response): Promise<void> => {
   try {
     const idempotencyKey = req.body.idempotencyKey || req.header('Idempotency-Key')?.trim();
@@ -233,17 +299,29 @@ export const syncGastoOutbox = async (req: Request, res: Response): Promise<void
       return;
     }
 
-    const data = db.getData();
-    const existing = data.gastos.find((g) => g.idempotencyKey === idempotencyKey);
+    const [existingRows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM gastos WHERE idempotency_key = ? LIMIT 1',
+      [idempotencyKey]
+    );
 
-    if (!existing) {
+    if (existingRows.length === 0) {
       await createGasto(req, res);
       return;
     }
 
+    const existing = mapGastoRow(existingRows[0]);
+    if (req.body.rendicionIdempotencyKey) {
+      const [parents] = await pool.query<RowDataPacket[]>(
+        'SELECT id FROM rendiciones WHERE id = ? AND idempotency_key = ?',
+        [existing.rendicionId, req.body.rendicionIdempotencyKey]
+      );
+      if (!parents.length) {
+        res.status(409).json({ success: false, error: 'El gasto ya pertenece a otra rendición' });
+        return;
+      }
+    }
     const {
       categoriaId,
-      categoriaNombre,
       fechaGasto,
       rutProveedor,
       nombreProveedor,
@@ -263,43 +341,85 @@ export const syncGastoOutbox = async (req: Request, res: Response): Promise<void
       esFacturaAfecta
     } = req.body;
 
+    if (req.user?.rol === 'TECNICO' && estado !== undefined && normalizeEstadoGasto(estado) !== existing.estado &&
+        normalizeEstadoGasto(estado) !== 'REGISTRADO') {
+      res.status(403).json({ success: false, error: 'La revisión requiere jefatura o finanzas' });
+      return;
+    }
+    if (!(origenTeqRuta ?? existing.origenTeqRuta) &&
+        await comprobanteDuplicado(rutProveedor ?? existing.rutProveedor, nroComprobante ?? existing.nroComprobante, existing.id)) {
+      res.status(409).json({ success: false, error: 'Ya existe un comprobante con ese proveedor y folio' });
+      return;
+    }
+    let newCatId = existing.categoriaId;
+    let newCatNombre = existing.categoriaNombre;
     if (categoriaId !== undefined) {
-      const cat = data.categoriasGasto.find((c) => c.id === Number(categoriaId));
-      existing.categoriaId = cat ? cat.id : Number(categoriaId);
-      existing.categoriaNombre = cat ? cat.nombre : (categoriaNombre || existing.categoriaNombre);
-    }
-    if (fechaGasto !== undefined) existing.fechaGasto = fechaGasto;
-    if (rutProveedor !== undefined) existing.rutProveedor = rutProveedor;
-    if (nombreProveedor !== undefined) existing.nombreProveedor = nombreProveedor;
-    if (nroComprobante !== undefined) existing.nroComprobante = nroComprobante;
-    if (tipoMoneda !== undefined) existing.tipoMoneda = normalizeTipoMoneda(tipoMoneda);
-    if (tasaConversion !== undefined) existing.tasaConversion = Number(tasaConversion) || 1.0;
-    if (formaPago !== undefined) existing.formaPago = normalizeFormaPago(formaPago);
-    if (estado !== undefined) existing.estado = normalizeEstadoGasto(estado);
-    if (fotoComprobanteUri !== undefined) existing.fotoComprobanteUri = fotoComprobanteUri;
-    if (fotoComprobanteUrl !== undefined) existing.fotoComprobanteUrl = fotoComprobanteUrl;
-    if (justificacionTope !== undefined) existing.justificacionTope = justificacionTope;
-    if (observacionSupervisor !== undefined) existing.observacionSupervisor = observacionSupervisor;
-    if (origenTeqRuta !== undefined) existing.origenTeqRuta = Boolean(origenTeqRuta);
-    if (ubicacionGps !== undefined) existing.ubicacionGps = ubicacionGps;
-    if (esFacturaAfecta !== undefined) existing.esFacturaAfecta = Boolean(esFacturaAfecta);
-
-    if (montoClp !== undefined) {
-      existing.montoClp = Number(montoClp);
-      existing.montoOriginal = montoOriginal !== undefined ? Number(montoOriginal) : Number(montoClp);
+      const [catRows] = await pool.query<RowDataPacket[]>(
+        'SELECT * FROM categorias_gasto WHERE id = ? LIMIT 1',
+        [Number(categoriaId)]
+      );
+      if (catRows.length > 0) {
+        const cat = mapCategoriaRow(catRows[0]);
+        newCatId = cat.id;
+        newCatNombre = cat.nombre;
+      } else {
+        res.status(400).json({ success: false, error: 'Categoría de gasto no válida' });
+        return;
+      }
     }
 
-    const { montoNetoClp, montoIvaClp } = calcularDesgloseIva(existing.montoClp, existing.esFacturaAfecta);
-    existing.montoNetoClp = montoNetoClp;
-    existing.montoIvaClp = montoIvaClp;
-    existing.lastModified = Date.now();
+    const newMontoClp = montoClp !== undefined ? Number(montoClp) : existing.montoClp;
+    const newMontoOriginal = montoClp !== undefined
+      ? (montoOriginal !== undefined ? Number(montoOriginal) : Number(montoClp))
+      : existing.montoOriginal;
+    const newEsFactura = esFacturaAfecta !== undefined ? Boolean(esFacturaAfecta) : existing.esFacturaAfecta;
+    const { montoNetoClp, montoIvaClp } = calcularDesgloseIva(newMontoClp, newEsFactura);
+    const now = Date.now();
 
-    db.save();
+    await pool.query(
+      `UPDATE gastos
+       SET categoria_id = ?, categoria_nombre = ?, fecha_gasto = ?, rut_proveedor = ?, nombre_proveedor = ?,
+           nro_comprobante = ?, monto_clp = ?, tipo_moneda = ?, monto_original = ?, tasa_conversion = ?,
+           forma_pago = ?, estado = ?, foto_comprobante_uri = ?, foto_comprobante_url = ?,
+           justificacion_tope = ?, observacion_supervisor = ?, origen_teq_ruta = ?, ubicacion_gps = ?,
+           es_factura_afecta = ?, monto_neto_clp = ?, monto_iva_clp = ?, last_modified = ?
+       WHERE id = ?`,
+      [
+        newCatId,
+        newCatNombre,
+        fechaGasto !== undefined ? fechaGasto : existing.fechaGasto,
+        rutProveedor !== undefined ? rutProveedor : existing.rutProveedor,
+        nombreProveedor !== undefined ? nombreProveedor : existing.nombreProveedor,
+        nroComprobante !== undefined ? nroComprobante : existing.nroComprobante,
+        newMontoClp,
+        tipoMoneda !== undefined ? normalizeTipoMoneda(tipoMoneda) : existing.tipoMoneda,
+        newMontoOriginal,
+        tasaConversion !== undefined ? (Number(tasaConversion) || 1.0) : existing.tasaConversion,
+        formaPago !== undefined ? normalizeFormaPago(formaPago) : existing.formaPago,
+        estado !== undefined ? normalizeEstadoGasto(estado) : existing.estado,
+        fotoComprobanteUri !== undefined ? fotoComprobanteUri : (existing.fotoComprobanteUri || null),
+        fotoComprobanteUrl !== undefined ? fotoComprobanteUrl : (existing.fotoComprobanteUrl || null),
+        justificacionTope !== undefined ? justificacionTope : (existing.justificacionTope || null),
+        observacionSupervisor !== undefined ? observacionSupervisor : (existing.observacionSupervisor || null),
+        origenTeqRuta !== undefined ? (origenTeqRuta ? 1 : 0) : (existing.origenTeqRuta ? 1 : 0),
+        ubicacionGps !== undefined ? ubicacionGps : (existing.ubicacionGps || null),
+        newEsFactura ? 1 : 0,
+        montoNetoClp,
+        montoIvaClp,
+        now,
+        existing.id
+      ]
+    );
+
+    const [updatedRows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM gastos WHERE id = ? LIMIT 1',
+      [existing.id]
+    );
 
     res.json({
       success: true,
       mensaje: 'Gasto sincronizado (actualizado)',
-      gasto: existing
+      gasto: mapGastoRow(updatedRows[0])
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -309,14 +429,17 @@ export const syncGastoOutbox = async (req: Request, res: Response): Promise<void
 export const updateGasto = async (req: Request, res: Response): Promise<void> => {
   try {
     const id = parseInt(req.params.id, 10);
-    const data = db.getData();
-    const gasto = data.gastos.find((g) => g.id === id);
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM gastos WHERE id = ? LIMIT 1',
+      [id]
+    );
 
-    if (!gasto) {
+    if (rows.length === 0) {
       res.status(404).json({ success: false, error: 'Gasto no encontrado' });
       return;
     }
 
+    const gasto = mapGastoRow(rows[0]);
     const {
       categoriaId,
       fechaGasto,
@@ -335,61 +458,77 @@ export const updateGasto = async (req: Request, res: Response): Promise<void> =>
       ubicacionGps
     } = req.body;
 
-    // Validar duplicidad si cambian RUT o folio
     const candidateRut = rutProveedor !== undefined ? rutProveedor : gasto.rutProveedor;
     const candidateFolio = nroComprobante !== undefined ? nroComprobante : gasto.nroComprobante;
-    if (candidateRut && candidateFolio) {
-      const duplicado = data.gastos.find(
-        (g) =>
-          g.id !== id &&
-          normalizeRut(g.rutProveedor) === normalizeRut(candidateRut) &&
-          g.nroComprobante.trim().toUpperCase() === String(candidateFolio).trim().toUpperCase()
+    if (!gasto.origenTeqRuta && await comprobanteDuplicado(candidateRut, candidateFolio, id)) {
+      res.status(409).json({ success: false, error: 'Ya existe un comprobante con ese proveedor y folio' });
+      return;
+    }
+
+    let newCatId = gasto.categoriaId;
+    let newCatNombre = gasto.categoriaNombre;
+    if (categoriaId !== undefined) {
+      const [catRows] = await pool.query<RowDataPacket[]>(
+        'SELECT * FROM categorias_gasto WHERE id = ? LIMIT 1',
+        [Number(categoriaId)]
       );
-      if (duplicado) {
-        res.status(409).json({
-          success: false,
-          error: `Comprobante duplicado con Gasto #${duplicado.id}`
-        });
+      if (catRows.length > 0) {
+        const cat = mapCategoriaRow(catRows[0]);
+        newCatId = cat.id;
+        newCatNombre = cat.nombre;
+      } else {
+        res.status(400).json({ success: false, error: 'Categoría de gasto no válida' });
         return;
       }
     }
 
-    if (categoriaId !== undefined) {
-      const cat = data.categoriasGasto.find((c) => c.id === Number(categoriaId));
-      if (cat) {
-        gasto.categoriaId = cat.id;
-        gasto.categoriaNombre = cat.nombre;
-      }
-    }
+    const newMontoClp = montoClp !== undefined ? Number(montoClp) : gasto.montoClp;
+    const newMontoOriginal = montoClp !== undefined
+      ? (montoOriginal !== undefined ? Number(montoOriginal) : Number(montoClp))
+      : gasto.montoOriginal;
+    const newEsFactura = esFacturaAfecta !== undefined ? Boolean(esFacturaAfecta) : gasto.esFacturaAfecta;
+    const { montoNetoClp, montoIvaClp } = calcularDesgloseIva(newMontoClp, newEsFactura);
+    const now = Date.now();
 
-    if (fechaGasto !== undefined) gasto.fechaGasto = fechaGasto;
-    if (rutProveedor !== undefined) gasto.rutProveedor = rutProveedor;
-    if (nombreProveedor !== undefined) gasto.nombreProveedor = nombreProveedor;
-    if (nroComprobante !== undefined) gasto.nroComprobante = nroComprobante;
-    if (formaPago !== undefined) gasto.formaPago = normalizeFormaPago(formaPago);
-    if (tipoMoneda !== undefined) gasto.tipoMoneda = normalizeTipoMoneda(tipoMoneda);
-    if (tasaConversion !== undefined) gasto.tasaConversion = Number(tasaConversion) || 1.0;
-    if (justificacionTope !== undefined) gasto.justificacionTope = justificacionTope;
-    if (fotoComprobanteUri !== undefined) gasto.fotoComprobanteUri = fotoComprobanteUri;
-    if (fotoComprobanteUrl !== undefined) gasto.fotoComprobanteUrl = fotoComprobanteUrl;
-    if (ubicacionGps !== undefined) gasto.ubicacionGps = ubicacionGps;
-    if (esFacturaAfecta !== undefined) gasto.esFacturaAfecta = Boolean(esFacturaAfecta);
+    await pool.query(
+      `UPDATE gastos
+       SET categoria_id = ?, categoria_nombre = ?, fecha_gasto = ?, rut_proveedor = ?, nombre_proveedor = ?,
+           nro_comprobante = ?, monto_clp = ?, tipo_moneda = ?, monto_original = ?, tasa_conversion = ?,
+           forma_pago = ?, foto_comprobante_uri = ?, foto_comprobante_url = ?, justificacion_tope = ?,
+           ubicacion_gps = ?, es_factura_afecta = ?, monto_neto_clp = ?, monto_iva_clp = ?, last_modified = ?
+       WHERE id = ?`,
+      [
+        newCatId,
+        newCatNombre,
+        fechaGasto !== undefined ? fechaGasto : gasto.fechaGasto,
+        candidateRut,
+        nombreProveedor !== undefined ? nombreProveedor : gasto.nombreProveedor,
+        candidateFolio,
+        newMontoClp,
+        tipoMoneda !== undefined ? normalizeTipoMoneda(tipoMoneda) : gasto.tipoMoneda,
+        newMontoOriginal,
+        tasaConversion !== undefined ? (Number(tasaConversion) || 1.0) : gasto.tasaConversion,
+        formaPago !== undefined ? normalizeFormaPago(formaPago) : gasto.formaPago,
+        fotoComprobanteUri !== undefined ? fotoComprobanteUri : (gasto.fotoComprobanteUri || null),
+        fotoComprobanteUrl !== undefined ? fotoComprobanteUrl : (gasto.fotoComprobanteUrl || null),
+        justificacionTope !== undefined ? justificacionTope : (gasto.justificacionTope || null),
+        ubicacionGps !== undefined ? ubicacionGps : (gasto.ubicacionGps || null),
+        newEsFactura ? 1 : 0,
+        montoNetoClp,
+        montoIvaClp,
+        now,
+        id
+      ]
+    );
 
-    if (montoClp !== undefined) {
-      gasto.montoClp = Number(montoClp);
-      gasto.montoOriginal = montoOriginal !== undefined ? Number(montoOriginal) : Number(montoClp);
-    }
-
-    const { montoNetoClp, montoIvaClp } = calcularDesgloseIva(gasto.montoClp, gasto.esFacturaAfecta);
-    gasto.montoNetoClp = montoNetoClp;
-    gasto.montoIvaClp = montoIvaClp;
-    gasto.lastModified = Date.now();
-
-    db.save();
+    const [updatedRows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM gastos WHERE id = ? LIMIT 1',
+      [id]
+    );
 
     res.json({
       success: true,
-      gasto
+      gasto: mapGastoRow(updatedRows[0])
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -419,40 +558,47 @@ export const updateEstadoGasto = async (req: Request, res: Response): Promise<vo
       return;
     }
 
-    const data = db.getData();
-    const gasto = data.gastos.find((g) => g.id === id);
-    if (!gasto) {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM gastos WHERE id = ? LIMIT 1',
+      [id]
+    );
+    if (rows.length === 0) {
       res.status(404).json({ success: false, error: 'Gasto no encontrado' });
       return;
     }
 
+    const gasto = mapGastoRow(rows[0]);
     const estadoAnterior = gasto.estado;
-    gasto.estado = upper;
-    if (observacionSupervisor !== undefined) {
-      gasto.observacionSupervisor = observacionSupervisor;
-    }
-    gasto.lastModified = Date.now();
+    const newObs = observacionSupervisor !== undefined ? observacionSupervisor : (gasto.observacionSupervisor || null);
+    const now = Date.now();
 
-    const nextAuditId = data.auditoria.length > 0
-      ? Math.max(...data.auditoria.map((a) => a.id)) + 1
-      : 1;
+    await pool.query(
+      'UPDATE gastos SET estado = ?, observacion_supervisor = ?, last_modified = ? WHERE id = ?',
+      [upper, newObs, now, id]
+    );
 
-    data.auditoria.push({
-      id: nextAuditId,
-      rendicionId: gasto.rendicionId,
-      usuarioNombre: user.nombre,
-      usuarioRut: user.rut,
-      accion: `GASTO_${upper}`,
-      detalle: `Comprobante ${gasto.nroComprobante} (${gasto.categoriaNombre}) pasó de ${estadoAnterior} a ${upper}${observacionSupervisor ? ` - Obs: ${observacionSupervisor}` : ''}`,
-      fechaHora: new Date().toISOString(),
-      timestamp: Date.now()
-    });
+    await pool.query(
+      `INSERT INTO auditoria (rendicion_id, usuario_nombre, usuario_rut, accion, detalle, fecha_hora, timestamp)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        gasto.rendicionId,
+        user.nombre,
+        user.rut,
+        `GASTO_${upper}`,
+        `Comprobante ${gasto.nroComprobante} (${gasto.categoriaNombre}) pasó de ${estadoAnterior} a ${upper}${observacionSupervisor ? ` - Obs: ${observacionSupervisor}` : ''}`,
+        new Date().toISOString(),
+        now
+      ]
+    );
 
-    db.save();
+    const [updatedRows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM gastos WHERE id = ? LIMIT 1',
+      [id]
+    );
 
     res.json({
       success: true,
-      gasto
+      gasto: mapGastoRow(updatedRows[0])
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -462,16 +608,12 @@ export const updateEstadoGasto = async (req: Request, res: Response): Promise<vo
 export const deleteGasto = async (req: Request, res: Response): Promise<void> => {
   try {
     const id = parseInt(req.params.id, 10);
-    const data = db.getData();
-    const index = data.gastos.findIndex((g) => g.id === id);
+    const [result] = await pool.query<ResultSetHeader>('DELETE FROM gastos WHERE id = ?', [id]);
 
-    if (index === -1) {
+    if (result.affectedRows === 0) {
       res.status(404).json({ success: false, error: 'Gasto no encontrado' });
       return;
     }
-
-    data.gastos.splice(index, 1);
-    db.save();
 
     res.json({ success: true, message: 'Gasto eliminado con éxito' });
   } catch (err: any) {
@@ -482,19 +624,15 @@ export const deleteGasto = async (req: Request, res: Response): Promise<void> =>
 export const deleteGastoByKey = async (req: Request, res: Response): Promise<void> => {
   try {
     const { idempotencyKey } = req.params;
-    const data = db.getData();
-    const index = data.gastos.findIndex((g) => g.idempotencyKey === idempotencyKey);
+    const [result] = await pool.query<ResultSetHeader>(
+      'DELETE FROM gastos WHERE idempotency_key = ?',
+      [idempotencyKey]
+    );
 
-    if (index !== -1) {
-      data.gastos.splice(index, 1);
-      db.save();
-    }
-
-    // Idempotente: retorna 200 tanto si lo eliminó como si ya no existía
     res.json({
       success: true,
-      deleted: index !== -1,
-      message: index !== -1 ? 'Gasto eliminado por idempotencyKey' : 'Gasto ya no existía (idempotente)'
+      deleted: result.affectedRows > 0,
+      message: result.affectedRows > 0 ? 'Gasto eliminado por idempotencyKey' : 'Gasto ya no existía (idempotente)'
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });

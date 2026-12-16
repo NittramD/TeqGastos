@@ -27,6 +27,9 @@ interface TeqGastosApiService {
     suspend fun getHealth(): Response<HealthResponse>
 
     // --- Catálogos ---
+    @GET("api/v1/catalogos")
+    suspend fun getAllCatalogos(): Response<AllCatalogosResponse>
+
     @GET("api/v1/catalogos/centros-costo")
     suspend fun getCentrosCosto(): Response<CentrosCostoResponse>
 

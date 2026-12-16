@@ -2,8 +2,9 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
+import { config } from '../config/env';
 
-const uploadDir = path.resolve(__dirname, '../../uploads');
+const uploadDir = config.uploadDir;
 if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
 }
@@ -24,7 +25,7 @@ const fileFilter = (_req: any, file: Express.Multer.File, cb: multer.FileFilterC
   if (allowed.includes(file.mimetype)) {
     cb(null, true);
   } else {
-    cb(new Error('Tipo de archivo no permitido. Solo se aceptan JPEG, PNG, WEBP o PDF.'));
+    cb(Object.assign(new Error('Solo se aceptan JPEG, PNG, WEBP o PDF.'), { status: 415 }));
   }
 };
 

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -25,7 +24,6 @@ import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,12 +33,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.teqgastos.ui.theme.LocalIsDarkTheme
-import com.example.teqgastos.ui.theme.TeqPrimary
 
 /**
  * Modificador Shimmer que proyecta un barrido de luz degradado continuo para estados de carga (Skeleton loading).
@@ -49,20 +44,8 @@ import com.example.teqgastos.ui.theme.TeqPrimary
 fun Modifier.shimmerLoading(
     durationMillis: Int = 1200
 ): Modifier {
-    val isDark = LocalIsDarkTheme.current
-    val shimmerColors = if (isDark) {
-        listOf(
-            Color(0xFF1E293B),
-            Color(0xFF334155),
-            Color(0xFF1E293B)
-        )
-    } else {
-        listOf(
-            Color(0xFFE2E8F0),
-            Color(0xFFF8FAFC),
-            Color(0xFFE2E8F0)
-        )
-    }
+    val colors = MaterialTheme.colorScheme
+    val shimmerColors = listOf(colors.surfaceVariant, colors.surface, colors.surfaceVariant)
 
     val transition = rememberInfiniteTransition(label = "shimmerTransition")
     val translateAnimation by transition.animateFloat(
@@ -106,10 +89,9 @@ fun ShimmerBox(
 fun ShimmerRendicionCard(
     modifier: Modifier = Modifier
 ) {
-    NeumorphicCard(
+    TeqCard(
         modifier = modifier.fillMaxWidth(),
         cornerRadius = 18.dp,
-        elevation = 3.dp
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -177,10 +159,9 @@ fun ShimmerRendicionCard(
 fun ShimmerGastoCard(
     modifier: Modifier = Modifier
 ) {
-    NeumorphicCard(
+    TeqCard(
         modifier = modifier.fillMaxWidth(),
         cornerRadius = 16.dp,
-        elevation = 3.dp
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -267,20 +248,20 @@ fun TeqPulsingLoader(
                     .size(72.dp)
                     .scale(scale)
                     .clip(CircleShape)
-                    .background(TeqPrimary.copy(alpha = 0.15f * alpha))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f * alpha))
             )
             // Círculo concéntrico medio
             Box(
                 modifier = Modifier
                     .size(52.dp)
                     .clip(CircleShape)
-                    .background(TeqPrimary.copy(alpha = 0.25f))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
             )
             // Icono central
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
                 contentDescription = null,
-                tint = TeqPrimary,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(28.dp)
             )
         }
@@ -299,7 +280,7 @@ fun TeqPulsingLoader(
         CircularProgressIndicator(
             strokeWidth = 2.5.dp,
             modifier = Modifier.size(20.dp),
-            color = TeqPrimary
+            color = MaterialTheme.colorScheme.primary
         )
     }
 }

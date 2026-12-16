@@ -19,7 +19,7 @@ interface RendicionDao {
     suspend fun countRendiciones(): Int
 
     @Query("SELECT * FROM rendiciones ORDER BY createdAt DESC")
-    fun getAllRendicionesFlow(): Flow<List<RendicionEntity>>
+    suspend fun getAllRendiciones(): List<RendicionEntity>
 
     @Query("SELECT * FROM rendiciones WHERE id = :id")
     suspend fun getRendicionById(id: Long): RendicionEntity?

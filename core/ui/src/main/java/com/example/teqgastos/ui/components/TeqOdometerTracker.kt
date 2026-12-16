@@ -201,7 +201,7 @@ fun TeqOdometerWidget(
                         text = String.format("%.2f km", currentKm),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = TeqPrimary
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
                 Column {

@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import bcrypt from 'bcryptjs';
+import mysql, { Pool, RowDataPacket } from 'mysql2/promise';
 import { config } from '../config/env';
 
 export type UserRole = 'TECNICO' | 'SUPERVISOR' | 'FINANZAS';
@@ -54,7 +55,6 @@ export function normalizeFormaPago(raw?: string): FormaPago {
   if (upper === 'TARJETA_CORPORATIVA' || upper === 'TARJETA_EMPRESA') {
     return 'TARJETA_CORPORATIVA';
   }
-  // REEMBOLSO_PROPIO, REEMBOLSO, EFECTIVO o default
   return 'REEMBOLSO_PROPIO';
 }
 
@@ -205,478 +205,372 @@ export interface ConductorFlota {
   ultimaActualizacion: number;
 }
 
-export interface DatabaseSchema {
-  usuarios: Usuario[];
-  centrosCosto: CentroCosto[];
-  categoriasGasto: CategoriaGasto[];
-  rendiciones: Rendicion[];
-  gastos: Gasto[];
-  auditoria: Auditoria[];
-  tramosTeqRuta: TrasladoTeqRuta[];
-  conductoresFlota: ConductorFlota[];
-  refreshTokens: { token: string; rut: string; expiresAt: number }[];
+// Pool de conexiones MySQL / MariaDB (XAMPP)
+export const pool: Pool = mysql.createPool({
+  host: config.db.host,
+  port: config.db.port,
+  user: config.db.user,
+  password: config.db.password,
+  database: config.db.database,
+  waitForConnections: true,
+  connectionLimit: 10,
+  queueLimit: 0,
+  charset: 'utf8mb4'
+});
+
+// ============================================================================
+// Mapeadores de filas SQL (snake_case) -> DTOs API (camelCase)
+// ============================================================================
+
+export function mapUsuarioRow(row: RowDataPacket): Usuario {
+  return {
+    id: Number(row.id),
+    rut: String(row.rut),
+    nombre: String(row.nombre),
+    clave: String(row.clave),
+    rol: row.rol as UserRole,
+    email: String(row.email)
+  };
 }
 
-class JsonDatabase {
-  private filePath: string;
-  private data: DatabaseSchema;
+export function mapCentroCostoRow(row: RowDataPacket): CentroCosto {
+  return {
+    id: Number(row.id),
+    codigo: String(row.codigo),
+    nombre: String(row.nombre),
+    ciudad: String(row.ciudad),
+    presupuestoClp: Number(row.presupuesto_clp)
+  };
+}
 
-  constructor(filePath: string) {
-    this.filePath = filePath;
-    const dir = path.dirname(this.filePath);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
+export function mapCategoriaRow(row: RowDataPacket): CategoriaGasto {
+  return {
+    id: Number(row.id),
+    codigo: String(row.codigo),
+    nombre: String(row.nombre),
+    topeMaximoClp: Number(row.tope_maximo_clp),
+    requiereComprobante: Boolean(row.requiere_comprobante),
+    icono: String(row.icono || 'receipt')
+  };
+}
 
-    if (fs.existsSync(this.filePath)) {
-      try {
-        const raw = fs.readFileSync(this.filePath, 'utf-8');
-        this.data = JSON.parse(raw);
-        this.ensureSchemaIntegrity();
-      } catch (_e) {
-        const bakPath = `${this.filePath}.bak`;
-        if (fs.existsSync(bakPath)) {
-          try {
-            console.warn('Recuperando base de datos desde respaldo atómico .bak...');
-            this.data = JSON.parse(fs.readFileSync(bakPath, 'utf-8'));
-            this.ensureSchemaIntegrity();
-            this.save();
-            return;
-          } catch (_bakErr) {
-            // Fallback a semilla
-          }
-        }
-        console.warn('Error leyendo base de datos existente, reinicializando semilla...');
-        this.data = this.getSeedData();
-        this.save();
-      }
-    } else {
-      this.data = this.getSeedData();
-      this.save();
-    }
+export function mapRendicionRow(row: RowDataPacket): Rendicion {
+  return {
+    id: Number(row.id),
+    titulo: String(row.titulo),
+    fechaInicio: String(row.fecha_inicio),
+    fechaFin: String(row.fecha_fin),
+    tecnicoNombre: String(row.tecnico_nombre),
+    tecnicoRut: String(row.tecnico_rut),
+    centroCostoId: Number(row.centro_costo_id),
+    centroCostoNombre: String(row.centro_costo_nombre),
+    fondoInicial: Number(row.fondo_inicial),
+    estado: normalizeEstadoRendicion(row.estado),
+    firmaSupervisorBase64: row.firma_supervisor_base64 ?? undefined,
+    observacionJefatura: row.observacion_jefatura ?? undefined,
+    idempotencyKey: String(row.idempotency_key),
+    createdAt: Number(row.created_at),
+    lastModified: Number(row.last_modified)
+  };
+}
+
+export function mapGastoRow(row: RowDataPacket): Gasto {
+  return {
+    id: Number(row.id),
+    rendicionId: Number(row.rendicion_id),
+    categoriaId: Number(row.categoria_id),
+    categoriaNombre: String(row.categoria_nombre),
+    fechaGasto: String(row.fecha_gasto),
+    rutProveedor: String(row.rut_proveedor),
+    nombreProveedor: String(row.nombre_proveedor),
+    nroComprobante: String(row.nro_comprobante),
+    montoClp: Number(row.monto_clp),
+    tipoMoneda: normalizeTipoMoneda(row.tipo_moneda),
+    montoOriginal: Number(row.monto_original),
+    tasaConversion: Number(row.tasa_conversion),
+    formaPago: normalizeFormaPago(row.forma_pago),
+    estado: normalizeEstadoGasto(row.estado),
+    fotoComprobanteUri: row.foto_comprobante_uri ?? undefined,
+    fotoComprobanteUrl: row.foto_comprobante_url ?? undefined,
+    justificacionTope: row.justificacion_tope ?? undefined,
+    observacionSupervisor: row.observacion_supervisor ?? undefined,
+    origenTeqRuta: Boolean(row.origen_teq_ruta),
+    ubicacionGps: row.ubicacion_gps ?? undefined,
+    esFacturaAfecta: Boolean(row.es_factura_afecta),
+    montoNetoClp: Number(row.monto_neto_clp),
+    montoIvaClp: Number(row.monto_iva_clp),
+    idempotencyKey: String(row.idempotency_key),
+    createdAt: Number(row.created_at),
+    lastModified: Number(row.last_modified)
+  };
+}
+
+export function mapAuditoriaRow(row: RowDataPacket): Auditoria {
+  return {
+    id: Number(row.id),
+    rendicionId: Number(row.rendicion_id),
+    usuarioNombre: String(row.usuario_nombre),
+    usuarioRut: String(row.usuario_rut),
+    accion: String(row.accion),
+    detalle: String(row.detalle),
+    fechaHora: String(row.fecha_hora),
+    timestamp: Number(row.timestamp)
+  };
+}
+
+export function mapTramoRow(row: RowDataPacket): TrasladoTeqRuta {
+  let puntosRuta: CoordenadaGps[] = [];
+  let peajesDetalle: string[] = [];
+  try {
+    puntosRuta = typeof row.puntos_ruta === 'string' ? JSON.parse(row.puntos_ruta) : (row.puntos_ruta || []);
+  } catch {
+    puntosRuta = [];
+  }
+  try {
+    peajesDetalle = typeof row.peajes_detalle === 'string' ? JSON.parse(row.peajes_detalle) : (row.peajes_detalle || []);
+  } catch {
+    peajesDetalle = [];
+  }
+  return {
+    id: String(row.id),
+    tramo: String(row.tramo),
+    kilometros: Number(row.kilometros),
+    peajesClp: Number(row.peajes_clp),
+    combustibleClp: Number(row.combustible_clp),
+    fecha: String(row.fecha),
+    origenNombre: String(row.origen_nombre),
+    origenLat: Number(row.origen_lat),
+    origenLng: Number(row.origen_lng),
+    destinoNombre: String(row.destino_nombre),
+    destinoLat: Number(row.destino_lat),
+    destinoLng: Number(row.destino_lng),
+    puntosRuta,
+    peajesDetalle,
+    tiempoEstimado: String(row.tiempo_estimado)
+  };
+}
+
+export function mapConductorRow(row: RowDataPacket): ConductorFlota {
+  return {
+    id: String(row.id),
+    nombre: String(row.nombre),
+    rut: String(row.rut),
+    vehiculo: String(row.vehiculo),
+    patente: String(row.patente),
+    tramoId: String(row.tramo_id),
+    estado: row.estado as ConductorFlota['estado'],
+    lat: Number(row.lat),
+    lng: Number(row.lng),
+    velocidadKmh: Number(row.velocidad_kmh),
+    progreso: Number(row.progreso),
+    especialidad: String(row.especialidad),
+    ultimaActualizacion: Number(row.ultima_actualizacion)
+  };
+}
+
+// ============================================================================
+// Inicialización de Esquema MySQL y Catálogos Base (SIN mockdata transaccional)
+// ============================================================================
+
+let initialized = false;
+
+export async function initDatabase(): Promise<void> {
+  if (initialized) return;
+
+  // 1. Asegurar que exista la base de datos y las tablas ejecutando el script SQL
+  const bootstrapConn = await mysql.createConnection({
+    host: config.db.host,
+    port: config.db.port,
+    user: config.db.user,
+    password: config.db.password,
+    multipleStatements: true,
+    charset: 'utf8mb4'
+  });
+
+  try {
+    const schema = bootstrapConn.escapeId(config.db.database);
+    const [existingTables] = await bootstrapConn.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS total FROM information_schema.tables WHERE table_schema = ? AND table_name = 'centros_costo'`,
+      [config.db.database]
+    );
+    const schemaExists = Number(existingTables[0]?.total || 0) > 0;
+
+    const sqlPath = path.resolve(__dirname, '../../sql/teqgastos_mysql.sql');
+    // El archivo también se usa desde phpMyAdmin. Al arrancar la API tanto
+    // CREATE DATABASE como USE deben apuntar al mismo esquema que el pool.
+    const fullSql = fs.readFileSync(sqlPath, 'utf-8')
+      .replace(/`teqgastos_db`/g, () => schema);
+    const sql = schemaExists ? fullSql.split('-- Catálogos Maestros')[0] : fullSql;
+    await bootstrapConn.query(sql);
+  } finally {
+    await bootstrapConn.end();
   }
 
-  private ensureSchemaIntegrity(): void {
-    const seed = this.getSeedData();
-    let changed = false;
+  // Semillas maestras solo si las tablas están completamente vacías
+  const [ccCountRows] = await pool.query<RowDataPacket[]>('SELECT COUNT(*) AS total FROM centros_costo');
+  if (Number(ccCountRows[0]?.total || 0) === 0) {
+    await pool.query(
+      `INSERT IGNORE INTO centros_costo (id, codigo, nombre, ciudad, presupuesto_clp) VALUES
+        (1, 'CC-HRC-01', 'Hospital Regional Guillermo Grant Benavente', 'Concepción', 3500000),
+        (2, 'CC-HLH-02', 'Hospital Las Higueras', 'Talcahuano', 2800000),
+        (3, 'CC-CAS-03', 'Clínica Andes Salud Concepción', 'Concepción', 2400000),
+        (4, 'CC-HCS-04', 'Hospital Clínico del Sur', 'Concepción', 2200000),
+        (5, 'CC-HLA-05', 'Hospital Víctor Ríos Ruiz', 'Los Ángeles', 2900000),
+        (6, 'CC-HRT-06', 'Hospital Dr. Hernán Henríquez Aravena', 'Temuco', 3100000)`
+    );
+  }
 
-    if (!Array.isArray(this.data.conductoresFlota) || this.data.conductoresFlota.length === 0) {
-      this.data.conductoresFlota = seed.conductoresFlota;
-      changed = true;
-    }
+  const [catCountRows] = await pool.query<RowDataPacket[]>('SELECT COUNT(*) AS total FROM categorias_gasto');
+  if (Number(catCountRows[0]?.total || 0) === 0) {
+    await pool.query(
+      `INSERT IGNORE INTO categorias_gasto (id, codigo, nombre, tope_maximo_clp, requiere_comprobante, icono) VALUES
+        (1, 'COMB', 'Combustible', 60000, 1, 'local_gas_station'),
+        (2, 'PEAJE', 'Peajes', 25000, 1, 'toll'),
+        (3, 'ESTAC', 'Estacionamiento', 15000, 1, 'local_parking'),
+        (4, 'ALIM', 'Alimentación', 22000, 1, 'restaurant'),
+        (5, 'HOTEL', 'Alojamiento', 75000, 1, 'hotel'),
+        (6, 'INSUMOS', 'Insumos Urgentes', 150000, 1, 'medical_services')`
+    );
+  }
 
-    if (!Array.isArray(this.data.tramosTeqRuta) || this.data.tramosTeqRuta.length === 0) {
-      this.data.tramosTeqRuta = seed.tramosTeqRuta;
-      changed = true;
-    }
+  const [drvCountRows] = await pool.query<RowDataPacket[]>('SELECT COUNT(*) AS total FROM conductores_flota');
+  if (Number(drvCountRows[0]?.total || 0) === 0) {
+    const nowTs = Date.now();
+    await pool.query(
+      `INSERT IGNORE INTO conductores_flota (id, nombre, rut, vehiculo, patente, tramo_id, estado, lat, lng, velocidad_kmh, progreso, especialidad, ultima_actualizacion) VALUES
+        ('DRV-01', 'Gerardo Galán', '17.482.913-K', 'Toyota Hilux 4x4', 'KZ-RT-42', 'TR-01', 'EN_RUTA', -36.8850, -72.8250, 92, 0.28, 'Pabellón Quirúrgico y Anestesia', ?),
+        ('DRV-02', 'Carlos Mendoza', '15.420.913-7', 'Peugeot Partner Cargo', 'LP-XJ-18', 'TR-02', 'EN_RUTA', -37.9550, -72.4340, 88, 0.52, 'Imagenología y Ecógrafos', ?),
+        ('DRV-03', 'Matías Rojas', '18.312.509-2', 'Nissan NP300 Navara', 'RT-GH-91', 'TR-04', 'EN_PEAJE', -36.7450, -72.7630, 76, 0.42, 'Monitores Multiparámetro UCI', ?)`,
+      [nowTs, nowTs, nowTs]
+    );
+  }
 
-    // Asegurar que existan las cuentas oficiales de cada rol unificadas con la app Android
-    for (const seedUser of seed.usuarios) {
-      const exists = this.data.usuarios.some(
-        (u) => normalizeRut(u.rut) === normalizeRut(seedUser.rut)
+  // 2. Semilla mínima e idempotente de cuentas corporativas base para login (sin rendiciones ni gastos mock)
+  const [userRows] = await pool.query<RowDataPacket[]>('SELECT rut FROM usuarios');
+  const existingRuts = new Set(userRows.map((r) => normalizeRut(String(r.rut))));
+
+  const salt = bcrypt.genSaltSync(10);
+  const hashDemo = bcrypt.hashSync('teqmed2026', salt);
+  const hashLegacy = bcrypt.hashSync('123456', salt);
+
+  const baseUsers = [
+    { rut: '17.482.913-K', nombre: 'Gerardo Galán', clave: hashDemo, rol: 'TECNICO', email: 'gerardo.galan@teqmed.cl' },
+    { rut: '12.839.210-4', nombre: 'Dra. Marcela Fuentes', clave: hashDemo, rol: 'SUPERVISOR', email: 'marcela.fuentes@teqmed.cl' },
+    { rut: '14.209.811-3', nombre: 'Roberto Cabrera', clave: hashDemo, rol: 'FINANZAS', email: 'roberto.cabrera@teqmed.cl' },
+    { rut: '15.420.913-7', nombre: 'Carlos Mendoza', clave: hashLegacy, rol: 'TECNICO', email: 'carlos.mendoza@teqmed.cl' }
+  ];
+
+  for (const u of baseUsers) {
+    if (!existingRuts.has(normalizeRut(u.rut))) {
+      await pool.query(
+        'INSERT IGNORE INTO usuarios (rut, nombre, clave, rol, email) VALUES (?, ?, ?, ?, ?)',
+        [u.rut, u.nombre, u.clave, u.rol, u.email]
       );
-      if (!exists) {
-        this.data.usuarios.push(seedUser);
-        changed = true;
-      }
-    }
-
-    // Normalizar categorías para incluir icono y requiereComprobante
-    for (const cat of this.data.categoriasGasto) {
-      const seedCat = seed.categoriasGasto.find((s) => s.id === cat.id);
-      if (cat.requiereComprobante === undefined) {
-        cat.requiereComprobante = seedCat?.requiereComprobante ?? true;
-        changed = true;
-      }
-      if (!cat.icono) {
-        cat.icono = seedCat?.icono ?? 'receipt';
-        changed = true;
-      }
-    }
-
-    // Normalizar rendiciones existentes
-    for (const rend of this.data.rendiciones) {
-      const normEstado = normalizeEstadoRendicion(rend.estado);
-      if (rend.estado !== normEstado) {
-        rend.estado = normEstado;
-        changed = true;
-      }
-      if (!rend.lastModified) {
-        rend.lastModified = rend.createdAt || Date.now();
-        changed = true;
-      }
-    }
-
-    // Normalizar gastos existentes a los enums unificados con Android (core:model)
-    for (const gasto of this.data.gastos) {
-      const normForma = normalizeFormaPago(gasto.formaPago);
-      if (gasto.formaPago !== normForma) {
-        gasto.formaPago = normForma;
-        changed = true;
-      }
-      const normEstado = normalizeEstadoGasto(gasto.estado);
-      if (gasto.estado !== normEstado) {
-        gasto.estado = normEstado;
-        changed = true;
-      }
-      const normMoneda = normalizeTipoMoneda(gasto.tipoMoneda);
-      if (gasto.tipoMoneda !== normMoneda) {
-        gasto.tipoMoneda = normMoneda;
-        changed = true;
-      }
-      if (gasto.origenTeqRuta === undefined) {
-        gasto.origenTeqRuta = false;
-        changed = true;
-      }
-      if (!gasto.lastModified) {
-        gasto.lastModified = gasto.createdAt || Date.now();
-        changed = true;
-      }
-    }
-
-    if (changed) {
-      this.save();
     }
   }
 
-  private getSeedData(): DatabaseSchema {
-    const salt = bcrypt.genSaltSync(10);
-    const hashClaveLegacy = bcrypt.hashSync('123456', salt);
-    const hashClaveDemo = bcrypt.hashSync('teqmed2026', salt);
-
-    return {
-      usuarios: [
-        {
-          id: 1,
-          rut: '17.482.913-K',
-          nombre: 'Gerardo Galán',
-          clave: hashClaveDemo,
-          rol: 'TECNICO',
-          email: 'gerardo.galan@teqmed.cl'
-        },
-        {
-          id: 2,
-          rut: '12.839.210-4',
-          nombre: 'Dra. Marcela Fuentes',
-          clave: hashClaveDemo,
-          rol: 'SUPERVISOR',
-          email: 'marcela.fuentes@teqmed.cl'
-        },
-        {
-          id: 3,
-          rut: '14.209.811-3',
-          nombre: 'Roberto Cabrera',
-          clave: hashClaveDemo,
-          rol: 'FINANZAS',
-          email: 'roberto.cabrera@teqmed.cl'
-        },
-        {
-          id: 4,
-          rut: '15.420.913-7',
-          nombre: 'Carlos Mendoza',
-          clave: hashClaveLegacy,
-          rol: 'TECNICO',
-          email: 'carlos.mendoza@teqmed.cl'
-        }
-      ],
-      centrosCosto: [
-        { id: 1, codigo: 'CC-HRC-01', nombre: 'Hospital Regional Guillermo Grant Benavente', ciudad: 'Concepción', presupuestoClp: 3500000 },
-        { id: 2, codigo: 'CC-HLH-02', nombre: 'Hospital Las Higueras', ciudad: 'Talcahuano', presupuestoClp: 2800000 },
-        { id: 3, codigo: 'CC-CAS-03', nombre: 'Clínica Andes Salud Concepción', ciudad: 'Concepción', presupuestoClp: 2400000 },
-        { id: 4, codigo: 'CC-HCS-04', nombre: 'Hospital Clínico del Sur', ciudad: 'Concepción', presupuestoClp: 2200000 },
-        { id: 5, codigo: 'CC-HLA-05', nombre: 'Hospital Víctor Ríos Ruiz', ciudad: 'Los Ángeles', presupuestoClp: 2900000 },
-        { id: 6, codigo: 'CC-HRT-06', nombre: 'Hospital Dr. Hernán Henríquez Aravena', ciudad: 'Temuco', presupuestoClp: 3100000 }
-      ],
-      categoriasGasto: [
-        { id: 1, codigo: 'COMB', nombre: 'Combustible', topeMaximoClp: 60000, requiereComprobante: true, icono: 'local_gas_station' },
-        { id: 2, codigo: 'PEAJE', nombre: 'Peajes', topeMaximoClp: 25000, requiereComprobante: true, icono: 'toll' },
-        { id: 3, codigo: 'ESTAC', nombre: 'Estacionamiento', topeMaximoClp: 15000, requiereComprobante: true, icono: 'local_parking' },
-        { id: 4, codigo: 'ALIM', nombre: 'Alimentación', topeMaximoClp: 22000, requiereComprobante: true, icono: 'restaurant' },
-        { id: 5, codigo: 'HOTEL', nombre: 'Alojamiento', topeMaximoClp: 75000, requiereComprobante: true, icono: 'hotel' },
-        { id: 6, codigo: 'INSUMOS', nombre: 'Insumos Urgentes', topeMaximoClp: 150000, requiereComprobante: true, icono: 'medical_services' }
-      ],
-      rendiciones: [
-        {
-          id: 1,
-          titulo: 'Mantención Ventiladores Mecánicos Hospital Las Higueras',
-          fechaInicio: '2026-11-15',
-          fechaFin: '2026-11-17',
-          tecnicoNombre: 'Gerardo Galán',
-          tecnicoRut: '17.482.913-K',
-          centroCostoId: 2,
-          centroCostoNombre: 'Hospital Las Higueras',
-          fondoInicial: 80000,
-          estado: 'ENVIADA',
-          idempotencyKey: '7c89f5c4-2a6d-4951-872e-0a56113b2901',
-          createdAt: Date.now() - 86400000 * 2,
-          lastModified: Date.now() - 3600000
-        },
-        {
-          id: 2,
-          titulo: 'Calibración Máquinas de Anestesia Hospital Temuco',
-          fechaInicio: '2026-11-10',
-          fechaFin: '2026-11-12',
-          tecnicoNombre: 'Carlos Mendoza',
-          tecnicoRut: '15.420.913-7',
-          centroCostoId: 6,
-          centroCostoNombre: 'Hospital Dr. Hernán Henríquez Aravena',
-          fondoInicial: 120000,
-          estado: 'APROBADA_JEFATURA',
-          idempotencyKey: '3a41b89e-55c3-4f9e-9d0b-789012345678',
-          createdAt: Date.now() - 86400000 * 5,
-          lastModified: Date.now() - 86400000 * 2
-        }
-      ],
-      gastos: [
-        {
-          id: 1,
-          rendicionId: 1,
-          categoriaId: 1,
-          categoriaNombre: 'Combustible',
-          fechaGasto: '2026-11-15',
-          rutProveedor: '99.520.000-7',
-          nombreProveedor: 'Compañía de Petróleos de Chile Copec S.A.',
-          nroComprobante: 'BOL-98214',
-          montoClp: 28500,
-          tipoMoneda: 'CLP',
-          montoOriginal: 28500,
-          tasaConversion: 1.0,
-          formaPago: 'FONDO_POR_RENDIR',
-          estado: 'REGISTRADO',
-          origenTeqRuta: false,
-          esFacturaAfecta: true,
-          montoNetoClp: 23950,
-          montoIvaClp: 4550,
-          ubicacionGps: '-36.7410,-73.1120',
-          idempotencyKey: 'gasto-uuid-001',
-          createdAt: Date.now() - 86400000 * 2,
-          lastModified: Date.now() - 86400000 * 2
-        },
-        {
-          id: 2,
-          rendicionId: 1,
-          categoriaId: 2,
-          categoriaNombre: 'Peajes',
-          fechaGasto: '2026-11-15',
-          rutProveedor: '96.852.140-5',
-          nombreProveedor: 'Sociedad Concesionaria Autopistas del Itata S.A.',
-          nroComprobante: 'TAG-55410',
-          montoClp: 4900,
-          tipoMoneda: 'CLP',
-          montoOriginal: 4900,
-          tasaConversion: 1.0,
-          formaPago: 'FONDO_POR_RENDIR',
-          estado: 'REGISTRADO',
-          origenTeqRuta: true,
-          esFacturaAfecta: false,
-          montoNetoClp: 4900,
-          montoIvaClp: 0,
-          ubicacionGps: '-36.7450,-72.7630',
-          idempotencyKey: 'gasto-uuid-002',
-          createdAt: Date.now() - 86400000 * 2,
-          lastModified: Date.now() - 86400000 * 2
-        },
-        {
-          id: 3,
-          rendicionId: 1,
-          categoriaId: 4,
-          categoriaNombre: 'Alimentación',
-          fechaGasto: '2026-11-16',
-          rutProveedor: '77.123.456-0',
-          nombreProveedor: 'Restaurant y Servicios Gastronómicos El Puerto Ltda.',
-          nroComprobante: 'BOL-12904',
-          montoClp: 12309,
-          tipoMoneda: 'CLP',
-          montoOriginal: 12309,
-          tasaConversion: 1.0,
-          formaPago: 'REEMBOLSO_PROPIO',
-          estado: 'REGISTRADO',
-          origenTeqRuta: false,
-          esFacturaAfecta: false,
-          montoNetoClp: 12309,
-          montoIvaClp: 0,
-          idempotencyKey: 'gasto-uuid-003',
-          createdAt: Date.now() - 86400000,
-          lastModified: Date.now() - 86400000
-        }
-      ],
-      auditoria: [
-        {
-          id: 1,
-          rendicionId: 1,
-          usuarioNombre: 'Gerardo Galán',
-          usuarioRut: '17.482.913-K',
-          accion: 'CREACION',
-          detalle: 'Rendición creada con fondo asignado de $80.000 CLP.',
-          fechaHora: '15/11/2026 08:30',
-          timestamp: Date.now() - 86400000 * 2
-        },
-        {
-          id: 2,
-          rendicionId: 1,
-          usuarioNombre: 'Gerardo Galán',
-          usuarioRut: '17.482.913-K',
-          accion: 'ENVIO',
-          detalle: 'Enviados 3 comprobantes por un total rendido de $45.709 CLP a supervisión.',
-          fechaHora: '17/11/2026 11:45',
-          timestamp: Date.now() - 3600000
-        }
-      ],
-      tramosTeqRuta: [
-        {
-          id: 'TR-01',
-          tramo: 'Concepción ➔ Hospital Los Ángeles',
-          kilometros: 132.5,
-          peajesClp: 4900.0,
-          combustibleClp: 23800.0,
-          fecha: '2026-11-24',
-          origenNombre: 'Base TEQMED Concepción',
-          origenLat: -36.8270,
-          origenLng: -73.0503,
-          destinoNombre: 'Hospital Dr. Víctor Ríos Ruiz (Los Ángeles)',
-          destinoLat: -37.4697,
-          destinoLng: -72.3537,
-          puntosRuta: [
-            { lat: -36.8850, lng: -72.8250, etiqueta: 'Peaje Chaimávida (Ruta 146)' },
-            { lat: -37.0340, lng: -72.4040, etiqueta: 'Enlace Cabrero / Ruta 5 Sur' },
-            { lat: -37.2150, lng: -72.3830, etiqueta: 'Salto del Laja' }
-          ],
-          peajesDetalle: ['Peaje Chaimávida', 'Peaje Cabrero'],
-          tiempoEstimado: '1h 45m'
-        },
-        {
-          id: 'TR-02',
-          tramo: 'Los Ángeles ➔ Hospital Regional Temuco',
-          kilometros: 168.0,
-          peajesClp: 6200.0,
-          combustibleClp: 31000.0,
-          fecha: '2026-11-25',
-          origenNombre: 'Hospital Los Ángeles',
-          origenLat: -37.4697,
-          origenLng: -72.3537,
-          destinoNombre: 'Hospital Dr. Hernán Henríquez Aravena (Temuco)',
-          destinoLat: -38.7397,
-          destinoLng: -72.5901,
-          puntosRuta: [
-            { lat: -37.7170, lng: -72.2410, etiqueta: 'Mulchén / Peaje Las Maicas' },
-            { lat: -37.9550, lng: -72.4340, etiqueta: 'Collipulli / Viaducto Malleco' },
-            { lat: -38.2320, lng: -72.3330, etiqueta: 'Victoria / Peaje Púa' },
-            { lat: -38.5310, lng: -72.4410, etiqueta: 'Lautaro' }
-          ],
-          peajesDetalle: ['Peaje Las Maicas', 'Peaje Púa'],
-          tiempoEstimado: '2h 10m'
-        },
-        {
-          id: 'TR-03',
-          tramo: 'Temuco ➔ Hospital Las Higueras Talcahuano',
-          kilometros: 285.0,
-          peajesClp: 9500.0,
-          combustibleClp: 48500.0,
-          fecha: '2026-11-26',
-          origenNombre: 'Hospital Regional Temuco',
-          origenLat: -38.7397,
-          origenLng: -72.5901,
-          destinoNombre: 'Hospital Las Higueras (Talcahuano)',
-          destinoLat: -36.7410,
-          destinoLng: -73.1120,
-          puntosRuta: [
-            { lat: -37.9550, lng: -72.4340, etiqueta: 'Collipulli' },
-            { lat: -37.0340, lng: -72.4040, etiqueta: 'Enlace Cabrero' },
-            { lat: -36.8270, lng: -73.0503, etiqueta: 'Concepción' }
-          ],
-          peajesDetalle: ['Peaje Púa', 'Peaje Las Maicas', 'Peaje Agua Amarilla'],
-          tiempoEstimado: '3h 15m'
-        },
-        {
-          id: 'TR-04',
-          tramo: 'Concepción ➔ Hospital Herminda Martín Chillán',
-          kilometros: 98.0,
-          peajesClp: 4700.0,
-          combustibleClp: 18200.0,
-          fecha: '2026-11-27',
-          origenNombre: 'Base TEQMED Concepción',
-          origenLat: -36.8270,
-          origenLng: -73.0503,
-          destinoNombre: 'Hospital Clínico Herminda Martín (Chillán)',
-          destinoLat: -36.6066,
-          destinoLng: -72.1034,
-          puntosRuta: [
-            { lat: -36.7450, lng: -72.7630, etiqueta: 'Autopista del Itata / Peaje Agua Amarilla' }
-          ],
-          peajesDetalle: ['Peaje Agua Amarilla'],
-          tiempoEstimado: '1h 15m'
-        }
-      ],
-      conductoresFlota: [
-        {
-          id: 'DRV-01',
-          nombre: 'Gerardo Galán',
-          rut: '17.482.913-K',
-          vehiculo: 'Toyota Hilux 4x4',
-          patente: 'KZ-RT-42',
-          tramoId: 'TR-01',
-          estado: 'EN_RUTA',
-          lat: -36.8850,
-          lng: -72.8250,
-          velocidadKmh: 92,
-          progreso: 0.28,
-          especialidad: 'Pabellón Quirúrgico y Anestesia',
-          ultimaActualizacion: Date.now()
-        },
-        {
-          id: 'DRV-02',
-          nombre: 'Carlos Mendoza',
-          rut: '15.420.913-7',
-          vehiculo: 'Peugeot Partner Cargo',
-          patente: 'LP-XJ-18',
-          tramoId: 'TR-02',
-          estado: 'EN_RUTA',
-          lat: -37.9550,
-          lng: -72.4340,
-          velocidadKmh: 88,
-          progreso: 0.52,
-          especialidad: 'Imagenología y Ecógrafos',
-          ultimaActualizacion: Date.now()
-        },
-        {
-          id: 'DRV-03',
-          nombre: 'Matías Rojas',
-          rut: '18.312.509-2',
-          vehiculo: 'Nissan NP300 Navara',
-          patente: 'RT-GH-91',
-          tramoId: 'TR-04',
-          estado: 'EN_PEAJE',
-          lat: -36.7450,
-          lng: -72.7630,
-          velocidadKmh: 76,
-          progreso: 0.42,
-          especialidad: 'Monitores Multiparámetro UCI',
-          ultimaActualizacion: Date.now()
-        }
-      ],
-      refreshTokens: []
-    };
-  }
-
-  public save(): void {
-    try {
-      const payload = JSON.stringify(this.data, null, 2);
-      const tmpPath = `${this.filePath}.tmp`;
-      const bakPath = `${this.filePath}.bak`;
-
-      if (fs.existsSync(this.filePath)) {
-        fs.copyFileSync(this.filePath, bakPath);
+  // 3. Catálogo operacional de tramos TeqRuta (solo si está vacío)
+  const [tramosCountRows] = await pool.query<RowDataPacket[]>('SELECT COUNT(*) AS total FROM tramos_teqruta');
+  if (Number(tramosCountRows[0]?.total || 0) === 0) {
+    const tramosSeed: TrasladoTeqRuta[] = [
+      {
+        id: 'TR-01',
+        tramo: 'Concepción ➔ Hospital Los Ángeles',
+        kilometros: 132.5,
+        peajesClp: 4900.0,
+        combustibleClp: 23800.0,
+        fecha: '2026-11-24',
+        origenNombre: 'Base TEQMED Concepción',
+        origenLat: -36.8270,
+        origenLng: -73.0503,
+        destinoNombre: 'Hospital Dr. Víctor Ríos Ruiz (Los Ángeles)',
+        destinoLat: -37.4697,
+        destinoLng: -72.3537,
+        puntosRuta: [
+          { lat: -36.8850, lng: -72.8250, etiqueta: 'Peaje Chaimávida (Ruta 146)' },
+          { lat: -37.0340, lng: -72.4040, etiqueta: 'Enlace Cabrero / Ruta 5 Sur' },
+          { lat: -37.2150, lng: -72.3830, etiqueta: 'Salto del Laja' }
+        ],
+        peajesDetalle: ['Peaje Chaimávida', 'Peaje Cabrero'],
+        tiempoEstimado: '1h 45m'
+      },
+      {
+        id: 'TR-02',
+        tramo: 'Los Ángeles ➔ Hospital Regional Temuco',
+        kilometros: 168.0,
+        peajesClp: 6200.0,
+        combustibleClp: 31000.0,
+        fecha: '2026-11-25',
+        origenNombre: 'Hospital Los Ángeles',
+        origenLat: -37.4697,
+        origenLng: -72.3537,
+        destinoNombre: 'Hospital Dr. Hernán Henríquez Aravena (Temuco)',
+        destinoLat: -38.7397,
+        destinoLng: -72.5901,
+        puntosRuta: [
+          { lat: -37.7170, lng: -72.2410, etiqueta: 'Mulchén / Peaje Las Maicas' },
+          { lat: -37.9550, lng: -72.4340, etiqueta: 'Collipulli / Viaducto Malleco' },
+          { lat: -38.2320, lng: -72.3330, etiqueta: 'Victoria / Peaje Púa' },
+          { lat: -38.5310, lng: -72.4410, etiqueta: 'Lautaro' }
+        ],
+        peajesDetalle: ['Peaje Las Maicas', 'Peaje Púa'],
+        tiempoEstimado: '2h 10m'
+      },
+      {
+        id: 'TR-03',
+        tramo: 'Temuco ➔ Hospital Las Higueras Talcahuano',
+        kilometros: 285.0,
+        peajesClp: 9500.0,
+        combustibleClp: 48500.0,
+        fecha: '2026-11-26',
+        origenNombre: 'Hospital Regional Temuco',
+        origenLat: -38.7397,
+        origenLng: -72.5901,
+        destinoNombre: 'Hospital Las Higueras (Talcahuano)',
+        destinoLat: -36.7410,
+        destinoLng: -73.1120,
+        puntosRuta: [
+          { lat: -37.9550, lng: -72.4340, etiqueta: 'Collipulli' },
+          { lat: -37.0340, lng: -72.4040, etiqueta: 'Enlace Cabrero' },
+          { lat: -36.8270, lng: -73.0503, etiqueta: 'Concepción' }
+        ],
+        peajesDetalle: ['Peaje Púa', 'Peaje Las Maicas', 'Peaje Agua Amarilla'],
+        tiempoEstimado: '3h 15m'
+      },
+      {
+        id: 'TR-04',
+        tramo: 'Concepción ➔ Hospital Herminda Martín Chillán',
+        kilometros: 98.0,
+        peajesClp: 4700.0,
+        combustibleClp: 18200.0,
+        fecha: '2026-11-27',
+        origenNombre: 'Base TEQMED Concepción',
+        origenLat: -36.8270,
+        origenLng: -73.0503,
+        destinoNombre: 'Hospital Clínico Herminda Martín (Chillán)',
+        destinoLat: -36.6066,
+        destinoLng: -72.1034,
+        puntosRuta: [
+          { lat: -36.7450, lng: -72.7630, etiqueta: 'Autopista del Itata / Peaje Agua Amarilla' }
+        ],
+        peajesDetalle: ['Peaje Agua Amarilla'],
+        tiempoEstimado: '1h 15m'
       }
-      fs.writeFileSync(tmpPath, payload, 'utf-8');
-      fs.renameSync(tmpPath, this.filePath);
-    } catch (e) {
-      console.error('Error guardando atómicamente en archivo JSON:', e);
+    ];
+
+    for (const t of tramosSeed) {
+      await pool.query(
+        `INSERT IGNORE INTO tramos_teqruta
+          (id, tramo, kilometros, peajes_clp, combustible_clp, fecha, origen_nombre, origen_lat, origen_lng, destino_nombre, destino_lat, destino_lng, puntos_ruta, peajes_detalle, tiempo_estimado)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          t.id, t.tramo, t.kilometros, t.peajesClp, t.combustibleClp, t.fecha,
+          t.origenNombre, t.origenLat, t.origenLng, t.destinoNombre, t.destinoLat, t.destinoLng,
+          JSON.stringify(t.puntosRuta), JSON.stringify(t.peajesDetalle), t.tiempoEstimado
+        ]
+      );
     }
   }
 
-  public getData(): DatabaseSchema {
-    return this.data;
-  }
+  initialized = true;
 }
-
-export const db = new JsonDatabase(config.dataFile);

@@ -10,20 +10,24 @@ import {
   getAuditoriaByRendicion,
   deleteRendicion
 } from '../controllers/rendiciones.controller';
-import { authenticateToken } from '../middleware/auth.middleware';
+import { authenticateToken, verificarPropietario } from '../middleware/auth.middleware';
+
+import { validarEscritura } from '../middleware/validacion.middleware';
 
 const router = Router();
+const validar = validarEscritura('rendicion');
+const propietario = verificarPropietario('rendicion');
 
 router.use(authenticateToken);
 
 router.get('/', getRendiciones);
-router.put('/sync', syncRendicionOutbox);
-router.get('/key/:idempotencyKey', getRendicionByKey);
-router.get('/:id/auditoria', getAuditoriaByRendicion);
-router.get('/:id', getRendicionById);
-router.post('/', createRendicion);
-router.put('/:id', updateRendicion);
-router.patch('/:id/estado', updateEstado);
-router.delete('/:id', deleteRendicion);
+router.put('/sync', validar, propietario, syncRendicionOutbox);
+router.get('/key/:idempotencyKey', propietario, getRendicionByKey);
+router.get('/:id/auditoria', propietario, getAuditoriaByRendicion);
+router.get('/:id', propietario, getRendicionById);
+router.post('/', validar, propietario, createRendicion);
+router.put('/:id', validar, propietario, updateRendicion);
+router.patch('/:id/estado', propietario, updateEstado);
+router.delete('/:id', propietario, deleteRendicion);
 
 export default router;

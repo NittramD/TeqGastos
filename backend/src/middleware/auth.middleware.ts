@@ -1,4 +1,6 @@
-import { Request, Response, NextFunction } from 'express';
+import { Request, Response, NextFunction, RequestHandler } from 'express';
+import type { RowDataPacket } from 'mysql2/promise';
+import { normalizeRut, pool } from '../db/database';
 import jwt from 'jsonwebtoken';
 import { config } from '../config/env';
 
@@ -64,3 +66,46 @@ export const requireRole = (...roles: ('TECNICO' | 'SUPERVISOR' | 'FINANZAS')[])
     next();
   };
 };
+
+/** Aplica al detalle y a la cola el mismo alcance por técnico que usan las listas. */
+export function verificarPropietario(recurso: 'rendicion' | 'gasto'): RequestHandler {
+  return async (req, res, next) => {
+    if (req.user?.rol !== 'TECNICO') return next();
+    try {
+      const clave = req.params.idempotencyKey ?? req.body?.idempotencyKey;
+      const condiciones: string[] = [];
+      const valores: (string | number)[] = [];
+      const identificador = req.params.id ?? req.params.rendicionId;
+      const alias = recurso === 'gasto' ? 'g' : 'r';
+      if (identificador !== undefined) {
+        if (!/^[1-9]\d*$/.test(identificador)) {
+          res.status(400).json({ success: false, error: 'Identificador no válido' });
+          return;
+        }
+        condiciones.push(`${alias}.id = ?`);
+        valores.push(identificador);
+      } else if (clave) {
+        condiciones.push(`${alias}.idempotency_key = ?`);
+        valores.push(clave);
+      }
+      if (recurso === 'gasto' && !identificador && (req.body?.rendicionIdempotencyKey || req.body?.rendicionId)) {
+        const uuid = req.body.rendicionIdempotencyKey;
+        condiciones.push(uuid ? 'r.idempotency_key = ?' : 'r.id = ?');
+        valores.push(uuid || req.body.rendicionId);
+      }
+      if (condiciones.length) {
+        const join = recurso === 'gasto' ? 'LEFT JOIN gastos g ON g.rendicion_id = r.id' : '';
+        const [rows] = await pool.query<RowDataPacket[]>(
+          `SELECT DISTINCT r.tecnico_rut FROM rendiciones r ${join} WHERE ${condiciones.join(' OR ')}`, valores
+        );
+        if (rows.some(row => normalizeRut(row.tecnico_rut) !== normalizeRut(req.user!.rut))) {
+          res.status(403).json({ success: false, error: 'La rendición pertenece a otro técnico' });
+          return;
+        }
+      }
+      next();
+    } catch (err) {
+      next(err);
+    }
+  };
+}

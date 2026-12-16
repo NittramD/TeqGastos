@@ -5,7 +5,9 @@ import com.example.teqgastos.data.local.entity.CategoriaGastoEntity
 import com.example.teqgastos.data.local.entity.CentroCostoEntity
 import com.example.teqgastos.data.local.entity.GastoEntity
 import com.example.teqgastos.data.local.entity.RendicionEntity
+import com.example.teqgastos.model.ConductorFlota
 import com.example.teqgastos.model.CoordenadaGps
+import com.example.teqgastos.model.DriverTrackingStatus
 import com.example.teqgastos.model.EstadoGasto
 import com.example.teqgastos.model.EstadoRendicion
 import com.example.teqgastos.model.FormaPago
@@ -66,6 +68,32 @@ data class CentrosCostoResponse(
 data class CategoriasGastoResponse(
     @SerializedName("success") val success: Boolean = true,
     @SerializedName("categorias") val categorias: List<CategoriaGastoDto> = emptyList()
+)
+
+data class MonedaCatalogoDto(
+    @SerializedName("codigo") val codigo: String,
+    @SerializedName("simbolo") val simbolo: String = "$",
+    @SerializedName("nombre") val nombre: String = ""
+)
+
+data class FormaPagoCatalogoDto(
+    @SerializedName("codigo") val codigo: String,
+    @SerializedName("nombreCorto") val nombreCorto: String = "",
+    @SerializedName("descripcion") val descripcion: String = ""
+)
+
+data class RolCatalogoDto(
+    @SerializedName("codigo") val codigo: String,
+    @SerializedName("nombre") val nombre: String = ""
+)
+
+data class AllCatalogosResponse(
+    @SerializedName("success") val success: Boolean = true,
+    @SerializedName("centrosCosto") val centrosCosto: List<CentroCostoDto> = emptyList(),
+    @SerializedName("categorias") val categorias: List<CategoriaGastoDto> = emptyList(),
+    @SerializedName("monedas") val monedas: List<MonedaCatalogoDto> = emptyList(),
+    @SerializedName("formasPago") val formasPago: List<FormaPagoCatalogoDto> = emptyList(),
+    @SerializedName("roles") val roles: List<RolCatalogoDto> = emptyList()
 )
 
 // --- Auditoría ---
@@ -145,8 +173,8 @@ data class RendicionDto(
 }
 
 data class RendicionesListResponse(
-    @SerializedName("success") val success: Boolean = true,
-    @SerializedName("total") val total: Int = 0,
+    @SerializedName("success") val success: Boolean = false,
+    @SerializedName("total") val total: Int = -1,
     @SerializedName("rendiciones") val rendiciones: List<RendicionDto> = emptyList()
 )
 
@@ -264,7 +292,8 @@ data class GastoDto(
 }
 
 data class GastosListResponse(
-    @SerializedName("success") val success: Boolean = true,
+    @SerializedName("success") val success: Boolean = false,
+    @SerializedName("total") val total: Int? = null,
     @SerializedName("gastos") val gastos: List<GastoDto> = emptyList()
 )
 
@@ -406,7 +435,27 @@ data class ConductorFlotaDto(
     @SerializedName("progreso") val progreso: Double,
     @SerializedName("especialidad") val especialidad: String,
     @SerializedName("ultimaActualizacion") val ultimaActualizacion: Long
-)
+) {
+    fun toDomain(): ConductorFlota {
+        val parsedStatus = try {
+            DriverTrackingStatus.valueOf(estado.uppercase())
+        } catch (_: Exception) {
+            DriverTrackingStatus.EN_RUTA
+        }
+        return ConductorFlota(
+            id = id,
+            nombre = nombre,
+            rut = rut,
+            vehiculo = vehiculo,
+            patente = patente,
+            tramoId = tramoId,
+            status = parsedStatus,
+            velocidadPromedioKmh = velocidadKmh.toInt().coerceAtLeast(0),
+            progresoInicial = progreso.toFloat().coerceIn(0f, 1f),
+            especialidad = especialidad
+        )
+    }
+}
 
 data class ConductoresFlotaResponse(
     @SerializedName("success") val success: Boolean = true,

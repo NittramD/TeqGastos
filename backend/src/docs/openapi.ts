@@ -2,11 +2,12 @@ export const openApiSpec = {
   openapi: '3.0.3',
   info: {
     title: 'TEQMED SpA - TeqGastos REST API',
-    version: '1.1.0',
+    version: '1.2.0',
     description:
       'API REST corporativa para rendición de gastos biomédicos en terreno, aprobación por jefatura, exportación contable ERP y sincronización offline-first (Outbox Pattern con claves de idempotencia UUID).'
   },
   servers: [
+    { url: '/', description: 'Servidor actual' },
     { url: 'http://localhost:3000', description: 'Servidor Local Desarrollo' },
     { url: 'http://10.0.2.2:3000', description: 'Bridge Emulador Android Oficial' }
   ],
@@ -45,7 +46,8 @@ export const openApiSpec = {
       },
       GastoInput: {
         type: 'object',
-        required: ['rendicionId', 'categoriaId', 'fechaGasto', 'nombreProveedor', 'montoClp'],
+        required: ['categoriaId', 'fechaGasto', 'nombreProveedor', 'montoClp'],
+        anyOf: [{ required: ['rendicionId'] }, { required: ['rendicionIdempotencyKey'] }],
         properties: {
           rendicionId: { type: 'integer', example: 1 },
           rendicionIdempotencyKey: { type: 'string', format: 'uuid' },
@@ -101,11 +103,17 @@ export const openApiSpec = {
     '/api/v1/auth/me': {
       get: { tags: ['Autenticación'], summary: 'Obtener perfil del usuario autenticado', responses: { '200': { description: 'Perfil actual' } } }
     },
+    '/api/v1/auth/usuarios': {
+      get: { tags: ['Autenticación'], summary: 'Usuarios disponibles', responses: { '200': { description: 'Usuarios' } } }
+    },
+    '/api/v1/catalogos': {
+      get: { tags: ['Catálogos'], security: [], summary: 'Todos los catálogos', responses: { '200': { description: 'Catálogos de la aplicación' } } }
+    },
     '/api/v1/catalogos/centros-costo': {
-      get: { tags: ['Catálogos'], summary: 'Listar hospitales y centros de costo TEQMED', responses: { '200': { description: 'Lista de centros de costo' } } }
+      get: { tags: ['Catálogos'], security: [], summary: 'Listar hospitales y centros de costo TEQMED', responses: { '200': { description: 'Lista de centros de costo' } } }
     },
     '/api/v1/catalogos/categorias': {
-      get: { tags: ['Catálogos'], summary: 'Listar categorías de gasto y topes máximos CLP', responses: { '200': { description: 'Lista de categorías' } } }
+      get: { tags: ['Catálogos'], security: [], summary: 'Listar categorías de gasto y topes máximos CLP', responses: { '200': { description: 'Lista de categorías' } } }
     },
     '/api/v1/rendiciones': {
       get: { tags: ['Rendiciones'], summary: 'Listar rendiciones enriquecidas con totales', responses: { '200': { description: 'Lista de rendiciones' } } },
@@ -124,15 +132,22 @@ export const openApiSpec = {
         responses: { '200': { description: 'Sincronizada' }, '201': { description: 'Creada' } }
       }
     },
+    '/api/v1/rendiciones/key/{idempotencyKey}': {
+      parameters: [{ in: 'path', name: 'idempotencyKey', required: true, schema: { type: 'string' } }],
+      get: { tags: ['Rendiciones'], summary: 'Buscar por clave de sincronización', responses: { '200': { description: 'Rendición' }, '404': { description: 'No encontrada' } } }
+    },
     '/api/v1/rendiciones/{id}': {
+      parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }],
       get: { tags: ['Rendiciones'], summary: 'Detalle de rendición con gastos y bitácora de auditoría', responses: { '200': { description: 'Detalle de rendición' } } },
       put: { tags: ['Rendiciones'], summary: 'Editar cabecera de rendición', responses: { '200': { description: 'Rendición actualizada' } } },
       delete: { tags: ['Rendiciones'], summary: 'Eliminar rendición en BORRADOR', responses: { '200': { description: 'Rendición eliminada' } } }
     },
     '/api/v1/rendiciones/{id}/estado': {
+      parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }],
       patch: { tags: ['Rendiciones'], summary: 'Transicionar estado según RBAC y registrar firma/auditoría', responses: { '200': { description: 'Estado actualizado' } } }
     },
     '/api/v1/rendiciones/{id}/auditoria': {
+      parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }],
       get: { tags: ['Rendiciones'], summary: 'Consultar bitácora de auditoría de una rendición', responses: { '200': { description: 'Historial de auditoría' } } }
     },
     '/api/v1/gastos': {
@@ -153,29 +168,48 @@ export const openApiSpec = {
       }
     },
     '/api/v1/gastos/rendicion/{rendicionId}': {
+      parameters: [{ in: 'path', name: 'rendicionId', required: true, schema: { type: 'integer' } }],
       get: { tags: ['Gastos'], summary: 'Listar gastos de una rendición específica', responses: { '200': { description: 'Gastos de la rendición' } } }
     },
     '/api/v1/gastos/{id}': {
+      parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }],
       get: { tags: ['Gastos'], summary: 'Obtener detalle de un gasto', responses: { '200': { description: 'Detalle del gasto' } } },
       put: { tags: ['Gastos'], summary: 'Actualizar datos de un gasto', responses: { '200': { description: 'Gasto actualizado' } } },
       delete: { tags: ['Gastos'], summary: 'Eliminar gasto por ID', responses: { '200': { description: 'Gasto eliminado' } } }
     },
     '/api/v1/gastos/key/{idempotencyKey}': {
+      parameters: [{ in: 'path', name: 'idempotencyKey', required: true, schema: { type: 'string' } }],
       delete: { tags: ['Gastos'], summary: 'Eliminar gasto de forma idempotente por UUID (Outbox PENDING_DELETE)', responses: { '200': { description: 'Eliminado o ya inexistente' } } }
     },
     '/api/v1/gastos/{id}/estado': {
+      parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }],
       patch: { tags: ['Gastos'], summary: 'Aprobar, observar o rechazar un gasto individual (Supervisor / Finanzas)', responses: { '200': { description: 'Estado del gasto actualizado' } } }
     },
     '/api/v1/gastos/upload': {
-      post: { tags: ['Gastos'], summary: 'Subir imagen o PDF de comprobante (multipart/form-data)', responses: { '201': { description: 'Archivo almacenado' } } }
+      post: {
+        tags: ['Gastos'], summary: 'Subir un comprobante de hasta 10 MB',
+        requestBody: { required: true, content: { 'multipart/form-data': { schema: {
+          type: 'object', required: ['foto'], properties: { foto: { type: 'string', format: 'binary' } }
+        } } } },
+        responses: {
+          '201': { description: 'Archivo almacenado' },
+          '413': { description: 'Tamaño excedido' },
+          '415': { description: 'Formato no admitido' }
+        }
+      }
     },
     '/api/v1/teqruta/tramos': {
       get: { tags: ['TeqRuta'], summary: 'Catálogo de tramos interhospitalarios con coordenadas GPS', responses: { '200': { description: 'Tramos disponibles' } } }
+    },
+    '/api/v1/teqruta/tramos/{id}': {
+      parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'string' } }],
+      get: { tags: ['TeqRuta'], summary: 'Consultar un tramo', responses: { '200': { description: 'Tramo' }, '404': { description: 'No encontrado' } } }
     },
     '/api/v1/teqruta/conductores': {
       get: { tags: ['TeqRuta'], summary: 'Telemetría GPS en tiempo real de conductores de flota', responses: { '200': { description: 'Conductores activos' } } }
     },
     '/api/v1/teqruta/conductores/{id}/ubicacion': {
+      parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'string' } }],
       patch: { tags: ['TeqRuta'], summary: 'Actualizar telemetría GPS de un conductor', responses: { '200': { description: 'Telemetría actualizada' } } }
     },
     '/api/v1/finanzas/resumen': {

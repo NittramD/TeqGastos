@@ -61,7 +61,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.example.teqgastos.ui.theme.TeqPrimary
 import com.example.teqgastos.ui.theme.TeqSuccess
 import java.io.File
 import java.io.FileOutputStream
@@ -291,7 +290,7 @@ fun SignatureDialog(
                 Icon(
                     imageVector = Icons.Default.Create,
                     contentDescription = null,
-                    tint = TeqPrimary,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(24.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -299,7 +298,7 @@ fun SignatureDialog(
                     text = titulo,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = TeqPrimary
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
         },

@@ -8,6 +8,7 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.teqgastos.data.local.dao.AuditoriaDao
+import com.example.teqgastos.data.local.dao.BandejaDao
 import com.example.teqgastos.data.local.dao.CatalogDao
 import com.example.teqgastos.data.local.dao.GastoDao
 import com.example.teqgastos.data.local.dao.RendicionDao
@@ -28,11 +29,12 @@ import com.example.teqgastos.data.local.entity.UsuarioEntity
         AuditoriaEntity::class,
         UsuarioEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
+    abstract fun bandejaDao(): BandejaDao
     abstract fun rendicionDao(): RendicionDao
     abstract fun gastoDao(): GastoDao
     abstract fun catalogDao(): CatalogDao
@@ -66,6 +68,16 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Purga registros locales sembrados por el antiguo mockdata;
+                // a partir de v5 solo se muestran registros reales sincronizados con MySQL.
+                db.execSQL("DELETE FROM gastos")
+                db.execSQL("DELETE FROM auditoria")
+                db.execSQL("DELETE FROM rendiciones")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -76,7 +88,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "teqgastos_database"
                 )
-                    .addMigrations(MIGRATION_3_4)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
                     .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                     .fallbackToDestructiveMigration(true)
                     .build()

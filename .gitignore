@@ -24,6 +24,14 @@ backend/*.log
 .codegraph/
 .engram/
 AGENTS.md
+skills-lock.json
+PLAN_VISUAL_TEQGASTOS.md
+
+# Firma de APK Release (Keystore privado)
+keystore/
+*.jks
+*.keystore
+keystore.properties
 
 # Material local de presentación y medios
 DEFENSA_PARCIAL3_GUIA.md

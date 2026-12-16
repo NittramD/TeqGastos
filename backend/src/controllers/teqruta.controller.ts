@@ -1,12 +1,15 @@
 import { Request, Response } from 'express';
-import { db } from '../db/database';
+import { RowDataPacket } from 'mysql2/promise';
+import { pool, mapConductorRow, mapTramoRow } from '../db/database';
 
-export const getTramos = async (req: Request, res: Response): Promise<void> => {
+export const getTramos = async (_req: Request, res: Response): Promise<void> => {
   try {
-    const data = db.getData();
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM tramos_teqruta ORDER BY id ASC'
+    );
     res.json({
       success: true,
-      tramos: data.tramosTeqRuta
+      tramos: rows.map(mapTramoRow)
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -16,17 +19,19 @@ export const getTramos = async (req: Request, res: Response): Promise<void> => {
 export const getTramoById = async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
-    const data = db.getData();
-    const tramo = data.tramosTeqRuta.find((t) => t.id === id);
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM tramos_teqruta WHERE id = ? LIMIT 1',
+      [id]
+    );
 
-    if (!tramo) {
+    if (rows.length === 0) {
       res.status(404).json({ success: false, error: 'Tramo TeqRuta no encontrado' });
       return;
     }
 
     res.json({
       success: true,
-      tramo
+      tramo: mapTramoRow(rows[0])
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -35,10 +40,12 @@ export const getTramoById = async (req: Request, res: Response): Promise<void> =
 
 export const getConductoresFlota = async (_req: Request, res: Response): Promise<void> => {
   try {
-    const data = db.getData();
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM conductores_flota ORDER BY id ASC'
+    );
     res.json({
       success: true,
-      conductores: data.conductoresFlota || []
+      conductores: rows.map(mapConductorRow)
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -49,26 +56,43 @@ export const updateUbicacionConductor = async (req: Request, res: Response): Pro
   try {
     const { id } = req.params;
     const { lat, lng, velocidadKmh, progreso, estado } = req.body;
-    const data = db.getData();
-    const conductor = (data.conductoresFlota || []).find((c) => c.id === id);
 
-    if (!conductor) {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM conductores_flota WHERE id = ? LIMIT 1',
+      [id]
+    );
+
+    if (rows.length === 0) {
       res.status(404).json({ success: false, error: 'Conductor no encontrado' });
       return;
     }
 
-    if (typeof lat === 'number') conductor.lat = lat;
-    if (typeof lng === 'number') conductor.lng = lng;
-    if (typeof velocidadKmh === 'number') conductor.velocidadKmh = velocidadKmh;
-    if (typeof progreso === 'number') conductor.progreso = Math.max(0, Math.min(1, progreso));
-    if (estado) conductor.estado = estado;
-    conductor.ultimaActualizacion = Date.now();
+    const conductor = mapConductorRow(rows[0]);
+    const newLat = typeof lat === 'number' ? lat : conductor.lat;
+    const newLng = typeof lng === 'number' ? lng : conductor.lng;
+    const newVel = typeof velocidadKmh === 'number' ? velocidadKmh : conductor.velocidadKmh;
+    const newProg = typeof progreso === 'number' ? Math.max(0, Math.min(1, progreso)) : conductor.progreso;
+    const newEstado = estado || conductor.estado;
+    const now = Date.now();
 
-    db.save();
+    await pool.query(
+      `UPDATE conductores_flota
+       SET lat = ?, lng = ?, velocidad_kmh = ?, progreso = ?, estado = ?, ultima_actualizacion = ?
+       WHERE id = ?`,
+      [newLat, newLng, newVel, newProg, newEstado, now, id]
+    );
 
     res.json({
       success: true,
-      conductor
+      conductor: {
+        ...conductor,
+        lat: newLat,
+        lng: newLng,
+        velocidadKmh: newVel,
+        progreso: newProg,
+        estado: newEstado,
+        ultimaActualizacion: now
+      }
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });

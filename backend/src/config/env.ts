@@ -12,8 +12,12 @@ export const config = {
   jwtRefreshSecret: process.env.JWT_REFRESH_SECRET || 'teqmed_refresh_secret_key_secure_2026_dsy1105',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '2h',
   jwtRefreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '7d',
-  dataFile: process.env.DATA_FILE && path.isAbsolute(process.env.DATA_FILE)
-    ? process.env.DATA_FILE
-    : path.resolve(backendRoot, process.env.DATA_FILE || 'data/teqgastos_db.json'),
-  uploadDir: path.resolve(backendRoot, 'uploads')
+  uploadDir: path.resolve(backendRoot, process.env.UPLOAD_DIR || 'uploads'),
+  db: {
+    host: process.env.DB_HOST || '127.0.0.1',
+    port: parseInt(process.env.DB_PORT || '3306', 10),
+    user: process.env.DB_USER || 'root',
+    password: process.env.DB_PASSWORD || '',
+    database: process.env.DB_NAME || 'teqgastos_db'
+  }
 };
