@@ -37,7 +37,9 @@ object PdfReportGenerator {
     fun generatePdf(
         context: Context,
         rendicionConGastos: RendicionConGastos,
-        signatureBitmap: Bitmap? = null
+        signatureBitmap: Bitmap? = null,
+        aprobadorNombre: String? = null,
+        aprobadorRut: String? = null
     ): File? {
         val r = rendicionConGastos.rendicion
         val gastos = rendicionConGastos.gastos
@@ -347,11 +349,17 @@ object PdfReportGenerator {
                 textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 textPaint.textSize = 8.5f
                 textPaint.color = Color.rgb(30, 41, 59)
-                canvas.drawText("Dra. Marcela Fuentes", jX + (sigWidth / 2), y + 66f, textPaint)
+                val jefeNombre = aprobadorNombre?.takeIf { it.isNotBlank() } ?: "Jefatura de Servicio Técnico"
+                val jefeDetalle = if (!aprobadorRut.isNullOrBlank()) {
+                    "Aprobación Jefatura Operaciones ($aprobadorRut)"
+                } else {
+                    "Aprobación Jefatura Operaciones"
+                }
+                canvas.drawText(jefeNombre, jX + (sigWidth / 2), y + 66f, textPaint)
                 textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
                 textPaint.textSize = 7.5f
                 textPaint.color = Color.rgb(100, 116, 139)
-                canvas.drawText("Aprobación Jefatura Operaciones (12.839.210-4)", jX + (sigWidth / 2), y + 76f, textPaint)
+                canvas.drawText(jefeDetalle, jX + (sigWidth / 2), y + 76f, textPaint)
                 textPaint.textAlign = Paint.Align.LEFT
             }
 

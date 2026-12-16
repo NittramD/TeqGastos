@@ -53,13 +53,7 @@ import kotlinx.coroutines.delay
 data class VehiculoTeqmed(
     val nombre: String,
     val patente: String,
-    val rendimientoKmPorLitro: Double
-)
-
-val FLOTA_TEQMED = listOf(
-    VehiculoTeqmed("Camioneta Toyota Hilux 4x4", "HG-KP-42", 11.5),
-    VehiculoTeqmed("Furgón Técnico Peugeot Partner", "LL-RT-89", 15.0),
-    VehiculoTeqmed("SUV Servicio Médico Mitsubishi L200", "PD-TR-14", 12.0)
+    val rendimientoKmPorLitro: Double = 12.0
 )
 
 const val PRECIO_LITRO_COMBUSTIBLE_CLP = 1320.0 // Diésel promedio Chile
@@ -67,13 +61,14 @@ const val PRECIO_LITRO_COMBUSTIBLE_CLP = 1320.0 // Diésel promedio Chile
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TeqOdometerWidget(
+    vehiculos: List<VehiculoTeqmed> = emptyList(),
     onTramoFinalizado: (kilometros: Double, costoCombustible: Double) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     var isRecording by remember { mutableStateOf(false) }
     var elapsedSeconds by remember { mutableIntStateOf(0) }
     var currentKm by remember { mutableDoubleStateOf(0.0) }
-    var vehiculoSeleccionado by remember { mutableStateOf(FLOTA_TEQMED.first()) }
+    var vehiculoSeleccionado by remember(vehiculos) { mutableStateOf(vehiculos.firstOrNull()) }
     var vehiculoExpanded by remember { mutableStateOf(false) }
 
     // Simulación de avance en tiempo real cuando está grabando
@@ -90,7 +85,8 @@ fun TeqOdometerWidget(
     val segundos = elapsedSeconds % 60
     val tiempoStr = String.format("%02d:%02d", minutos, segundos)
 
-    val litrosConsumidos = (currentKm / vehiculoSeleccionado.rendimientoKmPorLitro)
+    val rendimiento = vehiculoSeleccionado?.rendimientoKmPorLitro?.takeIf { it > 0.0 } ?: 12.0
+    val litrosConsumidos = (currentKm / rendimiento)
     val costoCombustible = litrosConsumidos * PRECIO_LITRO_COMBUSTIBLE_CLP
 
     Card(
@@ -155,28 +151,33 @@ fun TeqOdometerWidget(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Selector de Vehículo TEQMED
+            // Selector de Vehículo TEQMED (desde tabla conductores_flota en BD)
             if (!isRecording) {
                 ExposedDropdownMenuBox(
-                    expanded = vehiculoExpanded,
-                    onExpandedChange = { vehiculoExpanded = !vehiculoExpanded }
+                    expanded = vehiculoExpanded && vehiculos.isNotEmpty(),
+                    onExpandedChange = {
+                        if (vehiculos.isNotEmpty()) {
+                            vehiculoExpanded = !vehiculoExpanded
+                        }
+                    }
                 ) {
                     OutlinedTextField(
-                        value = "${vehiculoSeleccionado.nombre} (${vehiculoSeleccionado.patente})",
+                        value = vehiculoSeleccionado?.let { "${it.nombre} (${it.patente})" }
+                            ?: "Sin vehículos registrados en la base de datos",
                         onValueChange = {},
                         readOnly = true,
                         label = { Text("Vehículo Asignado") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = vehiculoExpanded) },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = vehiculoExpanded && vehiculos.isNotEmpty()) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .menuAnchor(),
                         shape = RoundedCornerShape(12.dp)
                     )
                     ExposedDropdownMenu(
-                        expanded = vehiculoExpanded,
+                        expanded = vehiculoExpanded && vehiculos.isNotEmpty(),
                         onDismissRequest = { vehiculoExpanded = false }
                     ) {
-                        FLOTA_TEQMED.forEach { vehiculo ->
+                        vehiculos.forEach { vehiculo ->
                             DropdownMenuItem(
                                 text = { Text("${vehiculo.nombre} (${vehiculo.patente}) - ${vehiculo.rendimientoKmPorLitro} km/L") },
                                 onClick = {

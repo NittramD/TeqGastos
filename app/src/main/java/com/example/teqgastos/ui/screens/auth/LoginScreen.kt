@@ -74,7 +74,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -83,8 +82,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.teqgastos.data.security.BiometricAuthManager
-import com.example.teqgastos.model.DemoAccount
-import com.example.teqgastos.model.DemoAccountsCatalog
 import com.example.teqgastos.model.UserRole
 import com.example.teqgastos.ui.components.NielsenHelpDialog
 import com.example.teqgastos.ui.components.RutValidator
@@ -192,7 +189,7 @@ fun LoginScreen(
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text("TeqGastos", style = MaterialTheme.typography.headlineMedium,
-                                fontFamily = FontFamily.Serif, color = TeqPaper)
+                                fontWeight = FontWeight.Bold, color = TeqPaper)
                             Text("TEQMED SpA", style = MaterialTheme.typography.labelMedium, color = TeqLime)
                         }
                         IconButton(onClick = { showHelpDialog = true }) {
@@ -305,7 +302,7 @@ fun LoginScreen(
                                     if (authState is AuthState.Error) authViewModel.resetAuthState()
                                 },
                                 label = { Text("RUT") },
-                                placeholder = { Text("Ej: 17.482.913-K") },
+                                placeholder = { Text("Ej: 12.345.678-9") },
                                 leadingIcon = {
                                     Icon(Icons.Default.Badge, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 },
@@ -740,43 +737,6 @@ fun LoginScreen(
                 }
 
                 item {
-                    Text("Accesos de prueba", style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.fillMaxWidth())
-                    Text("Toca un perfil para completar los datos o elige Entrar.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp))
-                }
-
-                DemoAccountsCatalog.ALL_ACCOUNTS.forEach { account ->
-                    item(key = account.role.name) {
-                        val roleIcon = when (account.role) {
-                            UserRole.TECNICO -> Icons.Default.Build
-                            UserRole.SUPERVISOR -> Icons.Default.SupervisorAccount
-                            UserRole.FINANZAS -> Icons.Default.AccountBalance
-                        }
-                        RoleSelectionCard(
-                            account = account,
-                            icon = roleIcon,
-                            isSelected = rutInput.equals(account.rut.rutEditable(), ignoreCase = true) && authTabIndex == 0,
-                            enabled = !isLoading,
-                            onSelect = {
-                                authViewModel.resetAuthState()
-                                authViewModel.switchRole(account.role)
-                                authTabIndex = 0
-                                rutInput = account.rut.rutEditable()
-                                passwordInput = account.claveDemo
-                            },
-                            onQuickEnter = {
-                                authViewModel.switchAccountAndLogin(account.role) { rol ->
-                                    onLoginSuccess(rol)
-                                }
-                            }
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                    }
-                }
-
-                item {
                     Spacer(modifier = Modifier.height(24.dp))
                 }
             }
@@ -817,67 +777,6 @@ private fun AuthModeTabButton(
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
             )
-        }
-    }
-}
-
-@Composable
-fun RoleSelectionCard(
-    account: DemoAccount,
-    icon: ImageVector,
-    isSelected: Boolean,
-    enabled: Boolean,
-    onSelect: () -> Unit,
-    onQuickEnter: () -> Unit
-) {
-    TeqCard(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 18.dp,
-        backgroundColor = if (isSelected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
-        onClick = onSelect.takeIf { enabled }
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.size(44.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Text(
-                text = account.role.displayName,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-
-            Spacer(modifier = Modifier.width(8.dp))
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                enabled = enabled,
-                onClick = onQuickEnter
-            ) {
-                Text(
-                    text = "Entrar",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp)
-                )
-            }
         }
     }
 }

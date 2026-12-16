@@ -41,8 +41,12 @@ import com.example.teqgastos.model.SyncStatus
 import com.example.teqgastos.model.UserRole
 import com.example.teqgastos.ui.components.EstadoRendicionBadge
 import com.example.teqgastos.ui.components.SyncStatusBadge
+import com.example.teqgastos.ui.components.TeqButton
+import com.example.teqgastos.ui.components.TeqCard
 import com.example.teqgastos.ui.components.TeqConfirmationDialog
 import com.example.teqgastos.ui.components.formatClp
+import com.example.teqgastos.ui.components.neumorphicShadow
+import com.example.teqgastos.ui.theme.LocalIsDarkTheme
 import com.example.teqgastos.ui.theme.TeqLime
 import com.example.teqgastos.ui.theme.TeqPaper
 import com.example.teqgastos.ui.theme.TeqPrimary
@@ -194,7 +198,15 @@ private fun ResumenBandeja(rol: UserRole, totales: List<TotalEstado>?) {
         else -> 0f
     }
     val importe = if (totales == null) "—" else monto.formatClp()
-    Surface(shape = RoundedCornerShape(24.dp), color = TeqPrimary, contentColor = TeqPaper) {
+    val isDark = LocalIsDarkTheme.current
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .neumorphicShadow(cornerRadius = 24.dp, elevation = 7.dp, isDark = isDark),
+        shape = RoundedCornerShape(24.dp),
+        color = TeqPrimary,
+        contentColor = TeqPaper
+    ) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
             val mostrarAnillo = proporcion > 0f && maxWidth >= 312.dp &&
                 LocalDensity.current.fontScale <= 1.1f && importe.length <= 12
@@ -282,8 +294,12 @@ internal fun NavegacionPagina(pagina: PaginaLista<*>, mover: (Int) -> Unit) {
 @Composable
 private fun FilaRendicion(fila: FilaBandeja, rol: UserRole, onAbrir: ((Long) -> Unit)?, onSolicitarPago: () -> Unit) {
     val colores = MaterialTheme.colorScheme
-    val contenido: @Composable () -> Unit = {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    TeqCard(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 20.dp,
+        onClick = if (onAbrir == null) null else { { onAbrir(fila.id) } }
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(fila.titulo, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -306,16 +322,12 @@ private fun FilaRendicion(fila: FilaBandeja, rol: UserRole, onAbrir: ((Long) -> 
                 }
             }
             if (rol == UserRole.FINANZAS && fila.estado == EstadoRendicion.APROBADA_JEFATURA) {
-                Button(onClick = onSolicitarPago, modifier = Modifier.align(Alignment.End)) {
+                TeqButton(onClick = onSolicitarPago, modifier = Modifier.align(Alignment.End)) {
                     Text("Registrar pago")
                 }
             }
         }
     }
-    val shape = RoundedCornerShape(20.dp)
-    val border = BorderStroke(1.dp, colores.outlineVariant)
-    if (onAbrir == null) Surface(shape = shape, border = border, content = contenido)
-    else Surface(onClick = { onAbrir(fila.id) }, shape = shape, border = border, content = contenido)
 }
 
 private val fechaCorta = DateTimeFormatter.ofPattern("d MMM uuuu", Locale.forLanguageTag("es-CL"))

@@ -72,7 +72,6 @@ import com.example.teqgastos.model.UserRole
 import com.example.teqgastos.ui.components.AccountSwitcherDialog
 import com.example.teqgastos.ui.components.ShimmerGastoCard
 import com.example.teqgastos.ui.components.ShimmerRendicionCard
-import com.example.teqgastos.ui.components.TEQMED_PROFILES
 import com.example.teqgastos.ui.components.TeqCard
 import com.example.teqgastos.ui.components.TeqConfirmationDialog
 import com.example.teqgastos.ui.components.TeqPulsingLoader
@@ -108,19 +107,6 @@ fun ConfiguracionesScreen(
     if (showAccountSwitcherDialog && session != null) {
         AccountSwitcherDialog(
             currentRole = session!!.rol,
-            onSelectRole = { role ->
-                if (onSwitchAccount != null) {
-                    onSwitchAccount(role)
-                } else {
-                    coroutineScope.launch {
-                        val profile = TEQMED_PROFILES.firstOrNull { it.role == role }
-                        if (profile != null) {
-                            app.userPreferences.saveUserSession(profile.name, profile.rut, profile.role)
-                            snackbarHostState.showSnackbar("Cuenta cambiada a ${profile.name} (${profile.role.displayName})")
-                        }
-                    }
-                }
-            },
             onLogoutToLogin = onLogout,
             onDismissRequest = { showAccountSwitcherDialog = false }
         )

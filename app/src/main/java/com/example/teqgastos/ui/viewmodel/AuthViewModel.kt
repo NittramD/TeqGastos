@@ -16,7 +16,6 @@ import com.example.teqgastos.data.remote.api.RegisterRequest
 import com.example.teqgastos.data.repository.TeqGastosRepository
 import com.example.teqgastos.data.security.BiometricAuthManager
 import com.example.teqgastos.data.security.TokenManager
-import com.example.teqgastos.model.DemoAccountsCatalog
 import com.example.teqgastos.model.UserRole
 import com.example.teqgastos.ui.components.RutValidator
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +46,7 @@ class AuthViewModel(
     val userSession: StateFlow<UserSession> = userPreferences.userSessionFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = UserSession("Gerardo Galán", "17.482.913-K", UserRole.TECNICO)
+        initialValue = UserSession("", "", UserRole.TECNICO)
     )
 
     val rememberUser: StateFlow<Boolean> = userPreferences.rememberUserFlow.stateIn(
@@ -337,19 +336,7 @@ class AuthViewModel(
             userPreferences.saveRememberPreference(rememberMe, user.rut)
             _authState.value = AuthState.Success(session)
         } else {
-            val matchedAccount = DemoAccountsCatalog.findByRut(rut)
-            if (matchedAccount == null || matchedAccount.claveDemo != clave) {
-                _authState.value = AuthState.Error("Usuario no encontrado o contraseña incorrecta.")
-                return
-            }
-            tokenManager?.let { tm ->
-                val (access, refresh) = tm.generateDemoJwt(matchedAccount.rut, matchedAccount.nombre, matchedAccount.role.name, 28800)
-                tm.saveTokens(access, refresh, 28800)
-            }
-            val session = UserSession(nombre = matchedAccount.nombre, rut = matchedAccount.rut, rol = matchedAccount.role)
-            userPreferences.saveUserSession(session.nombre, session.rut, session.rol)
-            userPreferences.saveRememberPreference(rememberMe, matchedAccount.rut)
-            _authState.value = AuthState.Success(session)
+            _authState.value = AuthState.Error("Sin conexión con el servidor y sin base de datos local disponible.")
         }
     }
 
@@ -398,64 +385,6 @@ class AuthViewModel(
                 _authState.value = AuthState.Error(errorMsg)
             }
         )
-    }
-
-    /**
-     * Selector rápido de roles para pruebas en terreno y demostración.
-     */
-    fun switchRole(newRole: UserRole) {
-        viewModelScope.launch {
-            val account = DemoAccountsCatalog.forRole(newRole)
-            userPreferences.saveUserSession(account.nombre, account.rut, newRole)
-            authenticateDemoAccountOnlineOrFallback(account.rut, account.nombre, account.claveDemo, newRole)
-            repository?.dispararSincronizacionAutomatica()
-        }
-    }
-
-    /**
-     * Conmuta activamente la cuenta de prueba en tiempo de ejecución, actualiza tokens JWT
-     * y emite estado de éxito para navegación inmediata con 1 toque.
-     */
-    fun switchAccountAndLogin(newRole: UserRole, onComplete: ((UserRole) -> Unit)? = null) {
-        viewModelScope.launch {
-            val account = DemoAccountsCatalog.forRole(newRole)
-            userPreferences.saveUserSession(account.nombre, account.rut, newRole)
-            authenticateDemoAccountOnlineOrFallback(account.rut, account.nombre, account.claveDemo, newRole)
-            repository?.dispararSincronizacionAutomatica()
-
-            val newSession = UserSession(nombre = account.nombre, rut = account.rut, rol = newRole)
-            _authState.value = AuthState.Success(newSession)
-            onComplete?.invoke(newRole)
-        }
-    }
-
-    private suspend fun authenticateDemoAccountOnlineOrFallback(
-        rut: String,
-        nombre: String,
-        clave: String,
-        role: UserRole
-    ) {
-        val remoteTokensSaved = withContext(Dispatchers.IO) {
-            try {
-                val res = authApiService.login(LoginRequest(rut = rut, clave = clave))
-                if (res.isSuccessful && res.body() != null) {
-                    val body = res.body()!!
-                    tokenManager?.saveTokens(body.accessToken, body.refreshToken, body.expiresIn)
-                    true
-                } else {
-                    false
-                }
-            } catch (_: Exception) {
-                false
-            }
-        }
-
-        if (!remoteTokensSaved) {
-            tokenManager?.let { tm ->
-                val (access, refresh) = tm.generateDemoJwt(rut, nombre, role.name, 28800)
-                tm.saveTokens(access, refresh, 28800)
-            }
-        }
     }
 
     /**

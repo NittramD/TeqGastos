@@ -13,7 +13,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.example.teqgastos.ui.components.TeqGastosBrandLogo
 import com.example.teqgastos.ui.theme.TeqLime
@@ -38,7 +37,7 @@ fun SplashScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
     ) {
         TeqGastosBrandLogo(88.dp)
-        Text("TeqGastos", style = MaterialTheme.typography.headlineLarge, fontFamily = FontFamily.Serif, color = TeqPaper)
+        Text("TeqGastos", style = MaterialTheme.typography.headlineLarge, color = TeqPaper)
         Text("TEQMED SpA", style = MaterialTheme.typography.labelLarge, color = TeqLime)
     }
 }

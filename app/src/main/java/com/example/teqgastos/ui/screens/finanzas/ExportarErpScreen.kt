@@ -69,6 +69,7 @@ import com.example.teqgastos.ui.theme.TeqSuccess
 import com.example.teqgastos.ui.viewmodel.FinanzasViewModel
 import com.example.teqgastos.util.export.TeqPayrollExportUtil
 import com.example.teqgastos.util.pdf.PdfReportGenerator
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -99,7 +100,14 @@ fun ExportarErpScreen(
         rendicionSeleccionadaPdf = rItem
         coroutineScope.launch {
             try {
-                val pdf = PdfReportGenerator.generatePdf(context, rItem)
+                val historial = viewModel.getAuditoriaFlow(rItem.rendicion.id).first()
+                val aprobacion = historial.lastOrNull { it.accion.contains("APROB", ignoreCase = true) }
+                val pdf = PdfReportGenerator.generatePdf(
+                    context = context,
+                    rendicionConGastos = rItem,
+                    aprobadorNombre = aprobacion?.usuarioNombre,
+                    aprobadorRut = aprobacion?.usuarioRut
+                )
                 isGeneratingPdf = false
                 if (pdf != null) {
                     lastGeneratedPdf = pdf

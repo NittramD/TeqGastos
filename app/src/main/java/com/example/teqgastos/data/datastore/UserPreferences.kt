@@ -50,8 +50,8 @@ class UserPreferences(private val context: Context) {
     }
 
     val userSessionFlow: Flow<UserSession> = context.dataStore.data.map { preferences ->
-        val nombre = preferences[KEY_USER_NAME] ?: "Gerardo Galán"
-        val rut = preferences[KEY_USER_RUT] ?: "17.482.913-K"
+        val nombre = preferences[KEY_USER_NAME] ?: ""
+        val rut = preferences[KEY_USER_RUT] ?: ""
         val rolString = preferences[KEY_USER_ROLE] ?: UserRole.TECNICO.name
         val rol = try {
             UserRole.valueOf(rolString)

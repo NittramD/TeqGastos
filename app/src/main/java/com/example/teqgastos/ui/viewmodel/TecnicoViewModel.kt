@@ -256,8 +256,8 @@ class TecnicoViewModel(private val repository: TeqGastosRepository) : ViewModel(
         return repository.getAuditoriaFlow(rendicionId)
     }
 
-    suspend fun obtenerTramosTeqRuta(fallback: List<TrasladoTeqRuta>): List<TrasladoTeqRuta> {
-        return repository.obtenerTramosTeqRuta(fallback)
+    suspend fun obtenerTramosTeqRuta(): List<TrasladoTeqRuta> {
+        return repository.obtenerTramosTeqRuta()
     }
 
     class Factory(private val repository: TeqGastosRepository) : ViewModelProvider.Factory {

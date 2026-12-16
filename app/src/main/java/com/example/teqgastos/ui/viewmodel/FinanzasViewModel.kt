@@ -37,7 +37,7 @@ class FinanzasViewModel(private val repository: TeqGastosRepository) : ViewModel
     val userSession: StateFlow<UserSession> = repository.userSessionFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = UserSession("Roberto Cabrera", "14.209.811-3", UserRole.FINANZAS)
+        initialValue = UserSession("", "", UserRole.FINANZAS)
     )
 
     val syncState: StateFlow<SyncEngineState> = repository.syncStateFlow

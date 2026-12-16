@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
@@ -67,14 +68,13 @@ import androidx.compose.ui.unit.dp
 import com.example.teqgastos.feature.mapa.DriverTrackingEngine
 import com.example.teqgastos.feature.mapa.MapTileStyle
 import com.example.teqgastos.model.ConductorFlota
-import com.example.teqgastos.model.CoordenadaGps
 import com.example.teqgastos.model.DriverTrackingStatus
-import com.example.teqgastos.model.TeqRutaFleetCatalog
 import com.example.teqgastos.model.TrasladoTeqRuta
 import com.example.teqgastos.ui.components.TeqButton
 import com.example.teqgastos.ui.components.TeqCard
 import com.example.teqgastos.ui.components.TeqOdometerWidget
 import com.example.teqgastos.ui.components.TeqRutaMapViewer
+import com.example.teqgastos.ui.components.VehiculoTeqmed
 import com.example.teqgastos.ui.components.formatClp
 import com.example.teqgastos.ui.components.launchExternalGpsNavigation
 import com.example.teqgastos.ui.theme.TeqPrimary
@@ -82,135 +82,137 @@ import com.example.teqgastos.ui.theme.TeqSuccess
 import com.example.teqgastos.ui.theme.TeqWarning
 import kotlinx.coroutines.delay
 
-val TRAMOS_CATALOGO_TEQRUTA = listOf(
-    TrasladoTeqRuta(
-        id = "TR-01",
-        tramo = "Concepción ➔ Hospital Los Ángeles",
-        kilometros = 132.5,
-        peajesClp = 4900.0,
-        combustibleClp = 23800.0,
-        fecha = "2026-11-24",
-        origenNombre = "Base TEQMED Concepción",
-        origenLat = -36.8270,
-        origenLng = -73.0503,
-        destinoNombre = "Hospital Dr. Víctor Ríos Ruiz (Los Ángeles)",
-        destinoLat = -37.4697,
-        destinoLng = -72.3537,
-        puntosRuta = listOf(
-            CoordenadaGps(-36.8850, -72.8250, "Peaje Chaimávida (Ruta 146)"),
-            CoordenadaGps(-37.0340, -72.4040, "Enlace Cabrero / Ruta 5 Sur"),
-            CoordenadaGps(-37.2150, -72.3830, "Salto del Laja")
-        ),
-        peajesDetalle = listOf("Peaje Chaimávida", "Peaje Cabrero"),
-        tiempoEstimado = "1h 45m"
-    ),
-    TrasladoTeqRuta(
-        id = "TR-02",
-        tramo = "Los Ángeles ➔ Hospital Regional Temuco",
-        kilometros = 168.0,
-        peajesClp = 6200.0,
-        combustibleClp = 31000.0,
-        fecha = "2026-11-25",
-        origenNombre = "Hospital Los Ángeles",
-        origenLat = -37.4697,
-        origenLng = -72.3537,
-        destinoNombre = "Hospital Dr. Hernán Henríquez Aravena (Temuco)",
-        destinoLat = -38.7397,
-        destinoLng = -72.5901,
-        puntosRuta = listOf(
-            CoordenadaGps(-37.7170, -72.2410, "Mulchén / Peaje Las Maicas"),
-            CoordenadaGps(-37.9550, -72.4340, "Collipulli / Viaducto Malleco"),
-            CoordenadaGps(-38.2320, -72.3330, "Victoria / Peaje Púa"),
-            CoordenadaGps(-38.5310, -72.4410, "Lautaro")
-        ),
-        peajesDetalle = listOf("Peaje Las Maicas", "Peaje Púa"),
-        tiempoEstimado = "2h 10m"
-    ),
-    TrasladoTeqRuta(
-        id = "TR-03",
-        tramo = "Temuco ➔ Hospital Las Higueras Talcahuano",
-        kilometros = 285.0,
-        peajesClp = 9500.0,
-        combustibleClp = 48500.0,
-        fecha = "2026-11-26",
-        origenNombre = "Hospital Temuco",
-        origenLat = -38.7397,
-        origenLng = -72.5901,
-        destinoNombre = "Hospital Las Higueras (Talcahuano)",
-        destinoLat = -36.7262,
-        destinoLng = -73.1166,
-        puntosRuta = listOf(
-            CoordenadaGps(-38.2320, -72.3330, "Victoria / Peaje Púa"),
-            CoordenadaGps(-37.4697, -72.3537, "Los Ángeles"),
-            CoordenadaGps(-37.0340, -72.4040, "Cabrero / Ruta 146"),
-            CoordenadaGps(-36.8270, -73.0503, "Concepción")
-        ),
-        peajesDetalle = listOf("Peaje Púa", "Peaje Las Maicas", "Peaje Chaimávida"),
-        tiempoEstimado = "3h 30m"
-    ),
-    TrasladoTeqRuta(
-        id = "TR-04",
-        tramo = "Concepción ➔ Hospital Herminda Martín Chillán",
-        kilometros = 104.0,
-        peajesClp = 4700.0,
-        combustibleClp = 19200.0,
-        fecha = "2026-11-27",
-        origenNombre = "Base TEQMED Concepción",
-        origenLat = -36.8270,
-        origenLng = -73.0503,
-        destinoNombre = "Hospital Clínico Herminda Martín (Chillán)",
-        destinoLat = -36.6066,
-        destinoLng = -72.1034,
-        puntosRuta = listOf(
-            CoordenadaGps(-36.7450, -72.7630, "Autopista del Itata / Peaje Agua Amarilla")
-        ),
-        peajesDetalle = listOf("Peaje Agua Amarilla"),
-        tiempoEstimado = "1h 15m"
-    )
-)
-
 /**
  * Pantalla Completa de Seguimiento de Conductores y Mapa de Tramos TeqRuta.
- * Permite monitorear la flota de técnicos biomédicos en tiempo real, simular desplazamiento GPS,
- * cambiar capas de mapa (Voyager, Nocturno, Satélite, Vector Offline) y lanzar navegación asistida.
+ * Todos los tramos y conductores provienen exclusivamente de la base de datos vía API REST.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MapaRutaScreen(
     rendicionId: Long = 0L,
     initialTramoId: String? = null,
-    conductores: List<ConductorFlota> = TeqRutaFleetCatalog.CONDUCTORES,
-    tramos: List<TrasladoTeqRuta> = TRAMOS_CATALOGO_TEQRUTA,
+    conductores: List<ConductorFlota> = emptyList(),
+    tramos: List<TrasladoTeqRuta> = emptyList(),
+    isLoading: Boolean = false,
+    onRetry: (() -> Unit)? = null,
     onNavigateBack: () -> Unit
 ) {
-    val context = LocalContext.current
-    val safeConductores = conductores.ifEmpty { TeqRutaFleetCatalog.CONDUCTORES }
-    val safeTramos = tramos.ifEmpty { TRAMOS_CATALOGO_TEQRUTA }
-
-    val initialDriver = remember(initialTramoId, safeConductores) {
-        safeConductores.firstOrNull { it.tramoId == initialTramoId } ?: safeConductores.first()
+    if (conductores.isEmpty() || tramos.isEmpty()) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            Scaffold(
+                containerColor = Color.Transparent,
+                topBar = {
+                    CenterAlignedTopAppBar(
+                        title = {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = "Seguimiento de Conductores",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "TeqRuta GPS · Base de Datos en Vivo",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        navigationIcon = {
+                            IconButton(onClick = onNavigateBack) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        )
+                    )
+                }
+            ) { padding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(color = TeqPrimary)
+                            Text(
+                                text = "Cargando tramos y flota desde la base de datos...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.AltRoute,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.size(44.dp)
+                            )
+                            Text(
+                                text = "Sin datos de rutas o conductores disponibles",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Verifica la conexión con la API REST y que existan registros en tramos_teqruta y conductores_flota.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (onRetry != null) {
+                                TeqButton(onClick = onRetry) {
+                                    Text("Reintentar conexión")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
     }
 
-    var selectedDriverId by remember { mutableStateOf(initialDriver.id) }
-    var selectedTramoId by remember { mutableStateOf(initialTramoId ?: initialDriver.tramoId) }
+    val context = LocalContext.current
+    val vehiculosFlota = remember(conductores) {
+        conductores.map { VehiculoTeqmed(nombre = it.vehiculo, patente = it.patente) }
+            .distinctBy { it.patente }
+    }
+
+    val initialDriver = remember(initialTramoId, conductores) {
+        conductores.firstOrNull { it.tramoId == initialTramoId } ?: conductores.first()
+    }
+
+    var selectedDriverId by remember(conductores) { mutableStateOf(initialDriver.id) }
+    var selectedTramoId by remember(tramos, initialTramoId) {
+        mutableStateOf(
+            initialTramoId?.takeIf { id -> tramos.any { it.id == id } }
+                ?: tramos.firstOrNull { it.id == initialDriver.tramoId }?.id
+                ?: tramos.first().id
+        )
+    }
     var showOdometer by remember { mutableStateOf(false) }
 
     // Estado del seguimiento en vivo
     var isTrackingPlaying by remember { mutableStateOf(true) }
     var speedMultiplier by remember { mutableIntStateOf(1) }
     var progress by remember(selectedDriverId, selectedTramoId) {
-        val drv = safeConductores.firstOrNull { it.id == selectedDriverId }
+        val drv = conductores.firstOrNull { it.id == selectedDriverId }
         mutableFloatStateOf(drv?.progresoInicial ?: 0.25f)
     }
     var mapStyle by remember { mutableStateOf(MapTileStyle.VOYAGER) }
     var followDriver by remember { mutableStateOf(false) }
     var fitBoundsTrigger by remember { mutableIntStateOf(0) }
 
-    val activeDriver = remember(selectedDriverId, safeConductores) {
-        safeConductores.firstOrNull { it.id == selectedDriverId } ?: safeConductores.first()
+    val activeDriver = remember(selectedDriverId, conductores) {
+        conductores.firstOrNull { it.id == selectedDriverId } ?: conductores.first()
     }
-    val activeTramo = remember(selectedTramoId, safeTramos) {
-        safeTramos.firstOrNull { it.id == selectedTramoId } ?: safeTramos.first()
+    val activeTramo = remember(selectedTramoId, tramos) {
+        tramos.firstOrNull { it.id == selectedTramoId } ?: tramos.first()
     }
 
     // Motor de simulación fluida de telemetría GPS (cada 550 ms)
@@ -285,6 +287,7 @@ fun MapaRutaScreen(
             ) {
                 AnimatedVisibility(visible = showOdometer) {
                     TeqOdometerWidget(
+                        vehiculos = vehiculosFlota,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
@@ -295,7 +298,7 @@ fun MapaRutaScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    items(safeConductores) { drv ->
+                    items(conductores) { drv ->
                         val isSelected = drv.id == selectedDriverId
                         val statusColor = when (drv.status) {
                             DriverTrackingStatus.EN_RUTA -> TeqSuccess
@@ -375,7 +378,7 @@ fun MapaRutaScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    items(safeTramos) { t ->
+                    items(tramos) { t ->
                         val isSelected = t.id == selectedTramoId
                         FilterChip(
                             selected = isSelected,
@@ -417,7 +420,7 @@ fun MapaRutaScreen(
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     TeqRutaMapViewer(
-                        traslados = safeTramos,
+                        traslados = tramos,
                         selectedTramoId = selectedTramoId,
                         showControlsOverlay = false,
                         telemetry = telemetry,

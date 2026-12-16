@@ -13,10 +13,8 @@ import kotlinx.coroutines.CancellationException
 import com.example.teqgastos.data.local.AppDatabase
 import com.example.teqgastos.data.remote.IndicadoresService
 import com.example.teqgastos.data.remote.RetrofitClient
-import com.example.teqgastos.data.remote.api.LoginRequest
 import com.example.teqgastos.data.remote.api.toSyncRequest
 import com.example.teqgastos.data.security.TokenManager
-import com.example.teqgastos.model.DemoAccountsCatalog
 import com.example.teqgastos.model.SyncStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -311,14 +309,7 @@ class SyncEngine private constructor(private val context: Context) {
         }
         // Los tokens del servidor se renuevan con TokenAuthenticator, incluso si están vencidos.
         if (!tokenManager.isDemoToken(token)) return
-        val account = DemoAccountsCatalog.findByRut(session.rut)
-            ?: error("Conéctate e inicia sesión con tu cuenta para sincronizar los cambios locales.")
-        val response = RetrofitClient.authApiService.login(LoginRequest(account.rut, account.claveDemo))
-        val body = response.body()
-        check(response.isSuccessful && body != null && userPreferences.userSessionFlow.first() == session) {
-            "No se pudo validar la sesión con el servidor."
-        }
-        tokenManager.saveTokens(body.accessToken, body.refreshToken, body.expiresIn)
+        error("Conéctate e inicia sesión con tu cuenta para sincronizar los cambios locales.")
     }
 
     /**

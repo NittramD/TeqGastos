@@ -21,7 +21,6 @@ import com.example.teqgastos.data.remote.api.HealthResponse
 import com.example.teqgastos.data.security.PasswordHasher
 import com.example.teqgastos.data.security.TokenManager
 import com.example.teqgastos.model.ConductorFlota
-import com.example.teqgastos.model.DemoAccountsCatalog
 import com.example.teqgastos.model.EstadoGasto
 import com.example.teqgastos.model.EstadoRendicion
 import com.example.teqgastos.model.FormaPago
@@ -92,34 +91,8 @@ class TeqGastosRepository(context: Context) {
         nuevos
     }
 
-    private val seedMutex = Mutex()
-
-    // Semilla inicial de datos para TEQMED SpA (offline-first, idempotente y atómica)
-    suspend fun seedDatabaseIfEmpty() = withContext(Dispatchers.IO) {
-        seedMutex.withLock {
-            // Semilla idempotente de cuentas corporativas base para login offline y pruebas de rol
-            for (account in DemoAccountsCatalog.ALL_ACCOUNTS) {
-                val rutNorm = PasswordHasher.normalizeRutKey(account.rut)
-                if (usuarioDao.getUsuarioByRutNormalizado(rutNorm) == null) {
-                    usuarioDao.insertUsuario(
-                        UsuarioEntity(
-                            rut = account.rut,
-                            rutNormalizado = rutNorm,
-                            nombre = account.nombre,
-                            email = account.email,
-                            passwordHash = PasswordHasher.hashPassword(account.claveDemo),
-                            rol = account.role,
-                            isSyncedWithBackend = true
-                        )
-                    )
-                }
-            }
-
-            // Sin datos hardcodeados de categorías, centros de costo, rendiciones, gastos ni auditoría:
-            // todos los catálogos de combo boxes y registros transaccionales provienen de la API REST (MySQL).
-        }
-
-        // Descargar catálogos maestros desde la API e indicadores económicos en segundo plano
+    // Inicialización en segundo plano: descarga catálogos e indicadores únicamente desde la API/BD
+    suspend fun inicializarDesdeApi() = withContext(Dispatchers.IO) {
         try {
             sincronizarCatalogosDesdeApi()
         } catch (_: Exception) {
@@ -129,7 +102,7 @@ class TeqGastosRepository(context: Context) {
         try {
             refrescarIndicadores()
         } catch (_: Exception) {
-            // Mantener valores fallback locales si no hay red
+            // Se reintentará al contar con conexión a Internet
         }
     }
 
@@ -337,30 +310,32 @@ class TeqGastosRepository(context: Context) {
     }
 
     /**
-     * Consulta los tramos TeqRuta desde la API REST con respaldo inmediato al catálogo local offline.
+     * Consulta los tramos TeqRuta exclusivamente desde la base de datos vía API REST (`/api/v1/teqruta/tramos`).
      */
-    suspend fun obtenerTramosTeqRuta(fallback: List<TrasladoTeqRuta>): List<TrasladoTeqRuta> = withContext(Dispatchers.IO) {
+    suspend fun obtenerTramosTeqRuta(): List<TrasladoTeqRuta> = withContext(Dispatchers.IO) {
         try {
+            val configuredUrl = userPreferences.apiBaseUrlFlow.first()
+            RetrofitClient.setBaseUrl(configuredUrl)
             val api = RetrofitClient.getTeqGastosApiService(tokenManager)
             val res = api.getTramosTeqRuta()
-            val remotos = res.body()?.tramos?.map { it.toDomain() }.orEmpty()
-            if (res.isSuccessful && remotos.isNotEmpty()) remotos else fallback
+            if (res.isSuccessful) res.body()?.tramos?.map { it.toDomain() }.orEmpty() else emptyList()
         } catch (_: Exception) {
-            fallback
+            emptyList()
         }
     }
 
     /**
-     * Consulta la flota de conductores en ruta desde `/api/v1/teqruta/conductores`.
+     * Consulta la flota de conductores exclusivamente desde la base de datos vía API REST (`/api/v1/teqruta/conductores`).
      */
-    suspend fun obtenerConductoresFlota(fallback: List<ConductorFlota>): List<ConductorFlota> = withContext(Dispatchers.IO) {
+    suspend fun obtenerConductoresFlota(): List<ConductorFlota> = withContext(Dispatchers.IO) {
         try {
+            val configuredUrl = userPreferences.apiBaseUrlFlow.first()
+            RetrofitClient.setBaseUrl(configuredUrl)
             val api = RetrofitClient.getTeqGastosApiService(tokenManager)
             val res = api.getConductoresFlota()
-            val remotos = res.body()?.conductores?.map { it.toDomain() }.orEmpty()
-            if (res.isSuccessful && remotos.isNotEmpty()) remotos else fallback
+            if (res.isSuccessful) res.body()?.conductores?.map { it.toDomain() }.orEmpty() else emptyList()
         } catch (_: Exception) {
-            fallback
+            emptyList()
         }
     }
 
@@ -386,7 +361,6 @@ class TeqGastosRepository(context: Context) {
     fun getUsuariosRegistradosFlow(): Flow<List<UsuarioEntity>> = usuarioDao.getUsuariosFlow()
 
     suspend fun autenticarUsuarioLocal(rut: String, clave: String): Result<UsuarioEntity> = withContext(Dispatchers.IO) {
-        seedDatabaseIfEmpty()
         val rutNorm = PasswordHasher.normalizeRutKey(rut)
         val usuario = usuarioDao.getUsuarioByRutNormalizado(rutNorm)
             ?: return@withContext Result.failure(IllegalArgumentException("No existe una cuenta registrada con el RUT ingresado."))
@@ -406,7 +380,6 @@ class TeqGastosRepository(context: Context) {
         isSyncedWithBackend: Boolean,
         allowOverwriteExisting: Boolean
     ): Result<UsuarioEntity> = withContext(Dispatchers.IO) {
-        seedDatabaseIfEmpty()
         val rutNorm = PasswordHasher.normalizeRutKey(rut)
         val existingByRut = usuarioDao.getUsuarioByRutNormalizado(rutNorm)
 

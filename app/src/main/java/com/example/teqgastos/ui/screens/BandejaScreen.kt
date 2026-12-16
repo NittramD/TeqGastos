@@ -45,6 +45,7 @@ import com.example.teqgastos.data.repository.BandejaRendiciones
 import com.example.teqgastos.model.UserRole
 import com.example.teqgastos.ui.components.AccountSwitcherDialog
 import com.example.teqgastos.ui.components.NielsenHelpDialog
+import com.example.teqgastos.ui.components.TeqButton
 import com.example.teqgastos.ui.components.TeqConfirmationDialog
 import com.example.teqgastos.ui.theme.TeqLime
 import com.example.teqgastos.ui.theme.TeqPrimary
@@ -87,7 +88,6 @@ internal fun BandejaScreen(
     when (dialogo) {
         Dialogo.CUENTA -> AccountSwitcherDialog(
             currentRole = bandeja.rol,
-            onSelectRole = { dialogo = null; onSwitchAccount?.invoke(it) },
             onLogoutToLogin = { dialogo = null; onLogout() },
             onDismissRequest = { dialogo = null }
         )
@@ -106,11 +106,12 @@ internal fun BandejaScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (accionPrincipal != null) {
-                Button(
+                TeqButton(
                     onClick = accionPrincipal.ejecutar,
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 52.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = TeqLime, contentColor = TeqPrimary)
+                    containerColor = TeqLime,
+                    contentColor = TeqPrimary
                 ) {
                     Icon(accionPrincipal.icono, contentDescription = null, modifier = Modifier.size(22.dp))
                     Text(accionPrincipal.texto, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium)

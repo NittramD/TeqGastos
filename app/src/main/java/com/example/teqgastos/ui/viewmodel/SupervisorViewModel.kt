@@ -10,7 +10,6 @@ import com.example.teqgastos.data.repository.TeqGastosRepository
 import com.example.teqgastos.model.ConductorFlota
 import com.example.teqgastos.model.EstadoGasto
 import com.example.teqgastos.model.EstadoRendicion
-import com.example.teqgastos.model.TeqRutaFleetCatalog
 import com.example.teqgastos.model.UserRole
 import com.example.teqgastos.sync.SyncEngineState
 import kotlinx.coroutines.Job
@@ -29,12 +28,12 @@ class SupervisorViewModel(private val repository: TeqGastosRepository) : ViewMod
     val userSession: StateFlow<UserSession> = repository.userSessionFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = UserSession("Dra. Marcela Fuentes", "12.839.210-4", UserRole.SUPERVISOR)
+        initialValue = UserSession("", "", UserRole.SUPERVISOR)
     )
 
     val syncState: StateFlow<SyncEngineState> = repository.syncStateFlow
 
-    private val _conductoresFlota = MutableStateFlow<List<ConductorFlota>>(TeqRutaFleetCatalog.CONDUCTORES)
+    private val _conductoresFlota = MutableStateFlow<List<ConductorFlota>>(emptyList())
     val conductoresFlota: StateFlow<List<ConductorFlota>> = _conductoresFlota.asStateFlow()
 
     private val _currentRendicion = MutableStateFlow<RendicionConGastos?>(null)
@@ -51,7 +50,7 @@ class SupervisorViewModel(private val repository: TeqGastosRepository) : ViewMod
     fun refrescarDesdeApi(mostrarMensaje: Boolean = false) {
         viewModelScope.launch {
             val result = repository.forzarSincronizacionManual()
-            _conductoresFlota.value = repository.obtenerConductoresFlota(TeqRutaFleetCatalog.CONDUCTORES)
+            _conductoresFlota.value = repository.obtenerConductoresFlota()
             if (mostrarMensaje) {
                 if (result.isSuccess) {
                     _uiMessage.value = "Bandeja sincronizada con API REST TEQMED."

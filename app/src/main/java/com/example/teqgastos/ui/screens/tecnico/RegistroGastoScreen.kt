@@ -105,7 +105,6 @@ import com.example.teqgastos.ui.components.RutVisualTransformation
 import com.example.teqgastos.ui.components.TeqButton
 import com.example.teqgastos.ui.components.TeqConfirmationDialog
 import com.example.teqgastos.ui.components.TeqIvaCalculatorRow
-import com.example.teqgastos.ui.components.TeqQuickExpenseTemplates
 import com.example.teqgastos.ui.components.formatClp
 import com.example.teqgastos.ui.theme.TeqPrimary
 import com.example.teqgastos.ui.viewmodel.GastoFormViewModel
@@ -380,20 +379,6 @@ fun RegistroGastoScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // SECCIÓN 0: Plantillas Rápidas (1-Tap) para Terreno
-            item {
-                TeqQuickExpenseTemplates(
-                    onTemplateSelected = { template ->
-                        viewModel.onNombreProveedorChanged(template.proveedor)
-                        viewModel.onRutChanged(template.rut)
-                        viewModel.onMontoChanged(template.montoSugerido.toLong().toString())
-                        categorias.firstOrNull { it.nombre.contains(template.categoria, ignoreCase = true) }?.let {
-                            viewModel.onCategoriaChanged(it)
-                        }
-                    }
-                )
-            }
-
             // SECCIÓN 1: Captura de Foto con IA (OCR ML Kit) y Asistente GPS
             item {
                 Row(

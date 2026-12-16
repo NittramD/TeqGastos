@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.example.teqgastos.data.local.entity.CentroCostoEntity
 import com.example.teqgastos.ui.components.TeqButton
 import com.example.teqgastos.ui.components.NielsenHelpDialog
+import com.example.teqgastos.ui.components.TeqButton
 import com.example.teqgastos.ui.components.TeqConfirmationDialog
 import com.example.teqgastos.ui.viewmodel.TecnicoViewModel
 import java.time.LocalDate
@@ -326,7 +327,7 @@ fun NuevaRendicionScreen(
             // Botón de Guardar
             item {
                 Spacer(modifier = Modifier.height(16.dp))
-                Button(
+                TeqButton(
                     onClick = {
                         attempted = true
                         tituloError = errors.titulo
@@ -351,8 +352,7 @@ fun NuevaRendicionScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 54.dp),
-                    enabled = !isCreating && centrosCosto.isNotEmpty(),
-                    shape = RoundedCornerShape(14.dp)
+                    enabled = !isCreating && centrosCosto.isNotEmpty()
                 ) {
                     if (isCreating) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     else Icon(Icons.Default.Check, contentDescription = null)

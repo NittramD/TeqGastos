@@ -41,9 +41,9 @@ class TeqGastosApp : Application() {
             }
         }
 
-        // Inicializar datos iniciales de TEQMED SpA en segundo plano
+        // Descargar catálogos desde la base de datos vía API REST en segundo plano
         applicationScope.launch {
-            repository.seedDatabaseIfEmpty()
+            repository.inicializarDesdeApi()
         }
 
         // Programar sincronización automática con WorkManager sujeta a red

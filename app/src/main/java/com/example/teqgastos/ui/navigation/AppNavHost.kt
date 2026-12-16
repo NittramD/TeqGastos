@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -18,7 +19,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.example.teqgastos.TeqGastosApp
-import com.example.teqgastos.model.TeqRutaFleetCatalog
+import com.example.teqgastos.model.ConductorFlota
+import com.example.teqgastos.model.TrasladoTeqRuta
 import com.example.teqgastos.model.UserRole
 import com.example.teqgastos.ui.screens.auth.LoginScreen
 import com.example.teqgastos.ui.screens.common.ConfiguracionesScreen
@@ -33,7 +35,6 @@ import com.example.teqgastos.ui.screens.tecnico.ImportarTeqRutaScreen
 import com.example.teqgastos.ui.screens.tecnico.MapaRutaScreen
 import com.example.teqgastos.ui.screens.tecnico.NuevaRendicionScreen
 import com.example.teqgastos.ui.screens.tecnico.RegistroGastoScreen
-import com.example.teqgastos.ui.screens.tecnico.TRAMOS_CATALOGO_TEQRUTA
 import com.example.teqgastos.ui.screens.tecnico.TecnicoHomeScreen
 import com.example.teqgastos.ui.viewmodel.AuthViewModel
 import com.example.teqgastos.ui.viewmodel.FinanzasViewModel
@@ -58,22 +59,6 @@ fun AppNavHost(
         authViewModel.logout {
             navController.navigate(Screen.Login.route) {
                 popUpTo(0) { inclusive = true }
-            }
-        }
-    }
-
-    val handleSwitchAccount: (UserRole) -> Unit = { targetRole ->
-        authViewModel.switchAccountAndLogin(targetRole) { rol ->
-            when (rol) {
-                UserRole.TECNICO -> navController.navigate(Screen.TecnicoHome.route) {
-                    popUpTo(0) { inclusive = true }
-                }
-                UserRole.SUPERVISOR -> navController.navigate(Screen.SupervisorBandeja.route) {
-                    popUpTo(0) { inclusive = true }
-                }
-                UserRole.FINANZAS -> navController.navigate(Screen.FinanzasBandeja.route) {
-                    popUpTo(0) { inclusive = true }
-                }
             }
         }
     }
@@ -148,10 +133,10 @@ fun AppNavHost(
                 networkMonitor = app.networkMonitor,
                 onNavigateToNuevaRendicion = { navController.navigate(Screen.NuevaRendicion.route) },
                 onNavigateToDetalle = { rendicionId -> navController.navigate(Screen.DetalleRendicion.createRoute(rendicionId)) },
-                onNavigateToMapaConductores = { navController.navigate(Screen.MapaRuta.createRoute(0L, "TR-01")) },
+                onNavigateToMapaConductores = { navController.navigate(Screen.MapaRuta.createRoute(0L, null)) },
                 onNavigateToConfiguraciones = { navController.navigate(Screen.Configuraciones.route) },
                 onLogout = handleLogout,
-                onSwitchAccount = handleSwitchAccount
+                onSwitchAccount = null
             )
         }
 
@@ -251,17 +236,23 @@ fun AppNavHost(
         ) { backStackEntry ->
             val rendicionId = backStackEntry.arguments?.getLong("rendicionId") ?: 0L
             val tramoId = backStackEntry.arguments?.getString("tramoId")
-            var conductoresRemotos by remember { mutableStateOf(TeqRutaFleetCatalog.CONDUCTORES) }
-            var tramosRemotos by remember { mutableStateOf(TRAMOS_CATALOGO_TEQRUTA) }
-            LaunchedEffect(Unit) {
-                conductoresRemotos = app.repository.obtenerConductoresFlota(TeqRutaFleetCatalog.CONDUCTORES)
-                tramosRemotos = app.repository.obtenerTramosTeqRuta(TRAMOS_CATALOGO_TEQRUTA)
+            var conductoresRemotos by remember { mutableStateOf<List<ConductorFlota>>(emptyList()) }
+            var tramosRemotos by remember { mutableStateOf<List<TrasladoTeqRuta>>(emptyList()) }
+            var isLoadingMapa by remember { mutableStateOf(true) }
+            var retryTrigger by remember { mutableIntStateOf(0) }
+            LaunchedEffect(retryTrigger) {
+                isLoadingMapa = true
+                conductoresRemotos = app.repository.obtenerConductoresFlota()
+                tramosRemotos = app.repository.obtenerTramosTeqRuta()
+                isLoadingMapa = false
             }
             MapaRutaScreen(
                 rendicionId = rendicionId,
                 initialTramoId = tramoId,
                 conductores = conductoresRemotos,
                 tramos = tramosRemotos,
+                isLoading = isLoadingMapa,
+                onRetry = { retryTrigger++ },
                 onNavigateBack = { navController.popBackStack() }
             )
         }
@@ -271,10 +262,10 @@ fun AppNavHost(
             SupervisorBandejaScreen(
                 viewModel = supervisorViewModel,
                 onNavigateToRevision = { rendicionId -> navController.navigate(Screen.RevisionRendicion.createRoute(rendicionId)) },
-                onNavigateToMapaConductores = { navController.navigate(Screen.MapaRuta.createRoute(0L, "TR-01")) },
+                onNavigateToMapaConductores = { navController.navigate(Screen.MapaRuta.createRoute(0L, null)) },
                 onNavigateToConfiguraciones = { navController.navigate(Screen.Configuraciones.route) },
                 onLogout = handleLogout,
-                onSwitchAccount = handleSwitchAccount
+                onSwitchAccount = null
             )
         }
 
@@ -299,7 +290,7 @@ fun AppNavHost(
                 onNavigateToExportarErp = { navController.navigate(Screen.ExportarErp.route) },
                 onNavigateToConfiguraciones = { navController.navigate(Screen.Configuraciones.route) },
                 onLogout = handleLogout,
-                onSwitchAccount = handleSwitchAccount
+                onSwitchAccount = null
             )
         }
 
@@ -317,7 +308,7 @@ fun AppNavHost(
                 app = app,
                 onNavigateBack = { navController.popBackStack() },
                 onLogout = handleLogout,
-                onSwitchAccount = handleSwitchAccount
+                onSwitchAccount = null
             )
         }
     }

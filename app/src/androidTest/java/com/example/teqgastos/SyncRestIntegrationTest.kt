@@ -8,9 +8,9 @@ import com.example.teqgastos.data.local.entity.GastoEntity
 import com.example.teqgastos.data.local.entity.RendicionEntity
 import com.example.teqgastos.data.remote.RetrofitClient
 import com.example.teqgastos.data.remote.api.LoginRequest
-import com.example.teqgastos.model.DemoAccountsCatalog
 import com.example.teqgastos.model.FormaPago
 import com.example.teqgastos.model.SyncStatus
+import com.example.teqgastos.model.UserRole
 import com.example.teqgastos.sync.SyncEngine
 import com.example.teqgastos.sync.SyncEngineState
 import com.example.teqgastos.sync.SyncWorker
@@ -38,10 +38,13 @@ class SyncRestIntegrationTest {
         RetrofitClient.setBaseUrl(url)
         val health = RetrofitClient.publicApiService.getHealth().body()
         check(health?.entorno == "test" && health.status == "online") { "Se requiere una API con NODE_ENV=test" }
-        val demo = DemoAccountsCatalog.TECNICO_ACCOUNT
-        val login = checkNotNull(RetrofitClient.authApiService.login(LoginRequest(demo.rut, demo.claveDemo)).body())
+        val testRut = "17.482.913-K"
+        val testClave = "teqmed2026"
+        val login = checkNotNull(RetrofitClient.authApiService.login(LoginRequest(testRut, testClave)).body())
+        val userNombre = login.usuario?.nombre ?: "Técnico QA"
+        val userRut = login.usuario?.rut ?: testRut
         app.tokenManager.saveTokens(login.accessToken, login.refreshToken, login.expiresIn)
-        prefs.saveUserSession(demo.nombre, demo.rut, demo.role)
+        prefs.saveUserSession(userNombre, userRut, UserRole.TECNICO)
         val api = RetrofitClient.getTeqGastosApiService(app.tokenManager)
         val sync = SyncEngine.getInstance(app)
         val db = AppDatabase.getDatabase(app)
@@ -50,7 +53,7 @@ class SyncRestIntegrationTest {
         val folio = UUID.randomUUID().toString()
         val rendicion = RendicionEntity(
             titulo = "Prueba REST $folio", fechaInicio = "2026-12-01", fechaFin = "2026-12-02",
-            tecnicoNombre = demo.nombre, tecnicoRut = demo.rut, centroCostoId = 1, centroCostoNombre = "Prueba",
+            tecnicoNombre = userNombre, tecnicoRut = userRut, centroCostoId = 1, centroCostoNombre = "Prueba",
             syncStatus = SyncStatus.PENDING_INSERT
         )
         val id = rendiciones.insertRendicion(rendicion)

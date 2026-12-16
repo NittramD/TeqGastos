@@ -29,6 +29,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -69,17 +70,25 @@ fun ImportarTeqRutaScreen(
     onNavigateBack: () -> Unit,
     onNavigateToMapa: (rendicionId: Long, tramoId: String?) -> Unit = { _, _ -> }
 ) {
-    // Catálogo oficial de tramos en Macrozona Sur (sincronizado con /api/v1/teqruta/tramos y respaldo offline)
-    var trasladosDisponibles by remember { mutableStateOf(TRAMOS_CATALOGO_TEQRUTA) }
+    // Catálogo de tramos cargado exclusivamente desde la base de datos vía /api/v1/teqruta/tramos
+    var trasladosDisponibles by remember { mutableStateOf<List<TrasladoTeqRuta>>(emptyList()) }
+    var isLoadingTramos by remember { mutableStateOf(true) }
+    var retryTrigger by remember { mutableIntStateOf(0) }
     val seleccionados = remember { mutableStateListOf<TrasladoTeqRuta>() }
-
-    LaunchedEffect(Unit) {
-        trasladosDisponibles = viewModel.obtenerTramosTeqRuta(TRAMOS_CATALOGO_TEQRUTA)
-    }
 
     // Control de vista: 0 = Lista de selección, 1 = Visor de mapa GPS integrado
     var vistaModo by remember { mutableIntStateOf(0) }
-    var tramoSeleccionadoEnMapaId by remember { mutableStateOf(trasladosDisponibles.firstOrNull()?.id ?: "TR-01") }
+    var tramoSeleccionadoEnMapaId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(retryTrigger) {
+        isLoadingTramos = true
+        val remotos = viewModel.obtenerTramosTeqRuta()
+        trasladosDisponibles = remotos
+        if (tramoSeleccionadoEnMapaId == null || remotos.none { it.id == tramoSeleccionadoEnMapaId }) {
+            tramoSeleccionadoEnMapaId = remotos.firstOrNull()?.id
+        }
+        isLoadingTramos = false
+    }
 
     Scaffold(
         topBar = {
@@ -160,7 +169,25 @@ fun ImportarTeqRutaScreen(
                 )
             }
 
-            if (vistaModo == 0) {
+            if (isLoadingTramos && trasladosDisponibles.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CircularProgressIndicator(color = TeqPrimary)
+                        Text("Cargando tramos desde la base de datos...", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } else if (trasladosDisponibles.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Default.AltRoute, contentDescription = null, tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(44.dp))
+                        Text("Sin tramos TeqRuta disponibles", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text("Verifica la conexión con la API REST y los registros de tramos_teqruta en MySQL.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(onClick = { retryTrigger++ }, colors = ButtonDefaults.buttonColors(containerColor = TeqPrimary)) {
+                            Text("Reintentar")
+                        }
+                    }
+                }
+            } else if (vistaModo == 0) {
                 // Modo 0: Lista Detallada de Tramos con Selección y botón a Mapa
                 LazyColumn(
                     modifier = Modifier
